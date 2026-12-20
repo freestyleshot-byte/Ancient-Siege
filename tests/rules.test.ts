@@ -10,7 +10,7 @@ describe('setup (1.3, 4.1-4.5)', () => {
   it('deals 5, leaves 35, gives one Holy and one Dark Ancient, starts the first player at 2 Energy', () => {
     const s = started(7);
     const first = s.first;
-    expect(s.players[first].hand.length).toBe(5);  // first player skips the turn-1 draw (rule change 2026-12-21)
+    expect(s.players[first].hand.length).toBe(6);  // 5 + first-turn draw (4.5)
     expect(s.players[1 - first].hand.length).toBe(5);
     expect(s.players[1 - first].deck.length).toBe(35);
     expect(new Set(s.players.map((p) => p.ancient)).size).toBe(2);

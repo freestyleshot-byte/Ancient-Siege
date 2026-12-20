@@ -18,11 +18,12 @@ import {
   type PlayerId, type PlayerState, type Result, type Target, type Unit,
 } from './types';
 
-export const ANCIENT_HP = 20000;
+// AS_ANCIENT_HP lets simulations try other values (step 2 game-length test); the rulebook value is 20000.
+export const ANCIENT_HP = Number((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AS_ANCIENT_HP ?? 20000);
 export const HAND_LIMIT = 7;
 export const FIELD_CAP = 10;
 export const BOSS_FIELD_CAP = 2;
-export const LAST_STAND_HP = 5000;
+export const LAST_STAND_HP = ANCIENT_HP / 4; // 5000 at the rulebook's 20000
 export const SPELL_CELLS = 5;
 
 function fail(msg: string): never { throw new IllegalAction(msg); }
@@ -323,12 +324,10 @@ function startTurn(s: GameState, p: PlayerId, ev: GameEvent[]) {
   ps.spellsCastThisTurn = 0;
   for (const u of s.units) if (u.owner === p) { u.acted = false; u.summonedInMain2 = false; }
   ev.push({ t: 'turnStart', player: p, turn: s.turn });
-  if (s.turn > 1) {                      // rule change 2026-12-21: first player skips the draw on turn 1
-    const drawn = ps.deck.shift();                                     // Draw (1.2, 4.5)
-    if (!drawn) { endGame(s, other(p), 'deck out', ev); return; }
-    ps.hand.push(drawn);
-    ev.push({ t: 'draw', player: p });
-  }
+  const drawn = ps.deck.shift();                                       // Draw (1.2, 4.5)
+  if (!drawn) { endGame(s, other(p), 'deck out', ev); return; }
+  ps.hand.push(drawn);
+  ev.push({ t: 'draw', player: p });
   ps.energy = Math.min(1 + ps.turnsTaken, ps.energyCap);               // Standby (6.1)
   if (p !== s.first && ps.turnsTaken === 1) ps.energy += 1;            // 6.5
   startTurnUpkeep(s, p, ev);
