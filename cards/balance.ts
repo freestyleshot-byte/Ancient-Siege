@@ -13,13 +13,16 @@ export const STAT_MULT: Record<string, M> = {
   ...set(['the-pursuer', 'darkwraith', 'black-knight', 'bell-gargoyle', 'titanium-demon'], { atk: 0.65, hp: 0.7 }),
   // over-statted commons for their Level, and the fliers that melee can't answer
   ...set(['crystal-knight', 'skeleton-beast'], { atk: 0.9, hp: 0.9 }),
-  ...set(['crow-demon', 'fledgling-wyvern', 'skyrender', 'young-drake'], { atk: 0.8, hp: 0.85 }),
+  ...set(['crow-demon', 'fledgling-wyvern', 'skyrender', 'young-drake'], { atk: 0.75, hp: 0.85 }), // patch 8: fliers hit the 12000-HP Ancient directly
   ...set(['john-the-rock', 'solice-sunbringer', 'grandmaster-merlin', 'paladin-rolan'], { atk: 0.75, hp: 0.75 }),
   // Fix 3, rescue the bottom three
-  ...set(['lava-crawler', 'flame-dancer', 'smelter-golem', 'leviathan-spawn', 'imp-swarmling', 'wyrmling', 'pyromancer-of-the-swamp', 'pinwheel'], { atk: 1.5, hp: 1.5 }),
+  ...set(['lava-crawler', 'flame-dancer', 'smelter-golem', 'leviathan-spawn', 'imp-swarmling', 'wyrmling', 'pyromancer-of-the-swamp', 'pinwheel'], { atk: 1.55, hp: 1.55 }), // patch 8: was 1.5
   ...set(['cleric-of-dawn', 'barrier-specialist', 'serpent-priest', 'sister-agnes', 'solena-dawn-chaplain', 'candle-bearer'], { atk: 1.6, hp: 1.8 }),
   ...set(['undead-crystal-soldier', 'undead-crystal-mage', 'phalanx', 'crystal-golem', 'crystal-winged-beast'], { atk: 1.2, hp: 1.2 }),
-  ...set(['small-rat', 'giant-rat', 'plague-rat', 'undead-attack-dog', 'crow', 'skeleton-dog', 'brood-mother', 'mosquito', 'carrion-swarm'], { atk: 2.0, hp: 2.0 }),
+  ...set(['small-rat', 'giant-rat', 'plague-rat', 'undead-attack-dog', 'skeleton-dog', 'brood-mother', 'carrion-swarm'], { atk: 2.0, hp: 2.0 }),
+  ...set(['crow', 'mosquito'], { atk: 1.5, hp: 2.0 }), // patch 8: flying beasts keep the HP buff, less ATK
+  // patch 8: Warrior commons
+  ...set(['templar-of-the-gods', 'knight-of-the-white-church', 'tower-knight', 'halberdier'], { atk: 1.25, hp: 1.25 }),
   ...set(['hollow', 'undead-soldier', 'undead-bowman', 'skeleton-warrior', 'skeleton-archer', 'necromancer', 'bonewheels', 'ghost', 'bloathead', 'infested-ghoul', 'mass-of-souls', 'drowned-deckhand'], { atk: 1.3, hp: 1.3 }),
 };
 // Fix 2b: every Elite and Hero monster not adjusted above loses 15%, so decks stuffed with Elites pay for it
