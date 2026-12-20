@@ -15,6 +15,8 @@ export function harnessMove(s: GameState, h: { rng: number }): Action {
     const summons = acts.filter((a) => a.type === 'summon');
     const traps = acts.filter((a) => a.type === 'setTrap');
     const talent = acts.filter((a) => a.type === 'spendTalent');
+    const casts = acts.filter((a) => a.type === 'cast' || a.type === 'use');
+    if (casts.length && randInt(h, 3) === 0) return casts[randInt(h, casts.length)];
     if (talent.length) return talent[0];
     if (summons.length && randInt(h, 5) > 0) return summons[randInt(h, summons.length)];
     if (traps.length) return traps[randInt(h, traps.length)];
@@ -30,6 +32,7 @@ export function harnessMove(s: GameState, h: { rng: number }): Action {
     if (a.type !== 'act') return -1e9;
     const end = a.path?.length ? a.path[a.path.length - 1] : u.pos;
     let v = -manhattan(end, goal) * 10 + rand01(h);
+    if (a.ability) v += 500 + rand01(h) * 1000;
     if (a.attack) {
       if ('ancient' in a.attack) v += 100000;
       else {

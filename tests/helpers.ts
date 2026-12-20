@@ -1,5 +1,6 @@
 import { card } from '../engine/cards';
 import { apply, createGame } from '../engine/game';
+import { newUnit } from '../engine/interp';
 import type { Action, Cell, GameState, PlayerId, Unit } from '../engine/types';
 
 // A plain legal deck: 5 copies each of 8 Common monsters.
@@ -26,10 +27,7 @@ export function battleFor(s: GameState, p: PlayerId): GameState {
 let n = 0;
 export function place(s: GameState, cardId: string, owner: PlayerId, pos: Cell, extra: Partial<Unit> = {}): Unit {
   const d = card(cardId);
-  const u: Unit = {
-    uid: `t${n++}`, cardId, owner, pos, hp: d.hp!, maxHp: d.hp!, atk: d.atk!, speed: d.speed!,
-    airborne: !!d.flying, acted: false, summonedInMain2: false, special: false, token: false, talent: false, ...extra,
-  };
+  const u: Unit = newUnit({ uid: `t${n++}`, cardId, owner, pos, hp: d.hp!, maxHp: d.hp!, atk: d.atk!, speed: d.speed!, airborne: !!d.flying, turnsOnField: 1, ...extra });
   s.units.push(u);
   return u;
 }

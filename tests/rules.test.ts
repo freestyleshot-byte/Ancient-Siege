@@ -64,11 +64,10 @@ describe('summoning (7.1-7.5, 11.3)', () => {
     let s = started(1);
     const p = s.first;
     s.units = [];
-    const k = { uid: 'k', cardId: 'crystal-knight', owner: p, pos: C(1, p === 0 ? 8 : 11), hp: 2200, maxHp: 2200, atk: 2600, speed: 2, airborne: false, acted: false, summonedInMain2: false, special: false, token: false, talent: false };
-    s.units.push(k as any);
+    const k = place(s, 'crystal-knight', p, C(1, p === 0 ? 8 : 11));
     s = run(s, { type: 'endTurn', player: p });
     expect(s.players[p].bridges).toEqual([true, false, false]);
-    s.units.push({ ...(k as any), uid: 'e', owner: 1 - p, pos: C(1, p === 0 ? 10 : 9) });
+    place(s, 'crystal-knight', (1 - p) as 0 | 1, C(1, p === 0 ? 10 : 9));
     s = run(s, { type: 'endTurn', player: s.active });
     expect(s.players[p].bridges[0]).toBe(false);
   });

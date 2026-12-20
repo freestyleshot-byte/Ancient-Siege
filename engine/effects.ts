@@ -56,7 +56,7 @@ export type Verb =
   | { v: 'knockBack'; to: Sel; from: 'self' | 'attacker' | 'victim' }
   | { v: 'move'; who: Sel; to: 'chosenCell' | 'towardSelf' | 'swapChosenAlly' | 'leap'; range?: number }
   | { v: 'summon'; what: SummonWhat; where: 'adjacent' | 'sameCell' | 'summonRow' | 'chosen' | 'trapCell'; count: number; canActNow?: boolean }
-  | { v: 'destroy'; to: Sel; banish?: boolean }
+  | { v: 'destroy'; to: Sel; banish?: boolean; marked?: StatusKind }
   | { v: 'draw'; count: number; from?: 'deck' | 'graveyard' | 'oppGraveyard'; filter?: CardFilter; untilFound?: boolean; who?: 'me' | 'opponent' }
   | { v: 'land'; to: Sel; grounded?: number; lavaKills?: boolean }
   | { v: 'tribute'; what: Filter; count: number }

@@ -6,9 +6,14 @@ import {
 } from './board';
 import { card } from './cards';
 import { validateDeck } from './deck';
+import type { Ability } from './effects';
+import {
+  abilitiesOf, atkOf, def, destroyUnit, effectsOf, endPhaseUpkeep, equipAbilities, fire, getUnit, hasMod, hasStatus,
+  hitUnit, matches, maxHpOf, modsOn, newUnit, other, placeUnit, runVerbs, speedOf, startTurnUpkeep, unitAt, type Ctx,
+} from './interp';
 import { randInt, shuffle } from './rng';
 import {
-  IllegalAction, type Action, type CardInst, type Cell, type GameEvent, type GameState,
+  IllegalAction, type Action, type Aim, type CardInst, type Cell, type GameEvent, type GameState,
   type PlayerId, type PlayerState, type Result, type Target, type Unit,
 } from './types';
 
@@ -16,11 +21,11 @@ export const ANCIENT_HP = 20000;
 export const HAND_LIMIT = 7;
 export const FIELD_CAP = 10;
 export const BOSS_FIELD_CAP = 2;
-export const SHARDS_PER_TALENT = 16;
 export const LAST_STAND_HP = 5000;
+export const SPELL_CELLS = 5;
 
-const other = (p: PlayerId): PlayerId => (p === 0 ? 1 : 0);
 function fail(msg: string): never { throw new IllegalAction(msg); }
+export { other, unitAt, getUnit };
 
 // ---------------------------------------------------------------- setup
 
@@ -32,52 +37,54 @@ export function createGame({ seed, decks }: NewGame): Result {
     if (errs.length) throw new Error(`deck ${i} illegal: ${errs.join('; ')}`);
   });
   const h = { rng: seed >>> 0 };
-  const holyTo: PlayerId = randInt(h, 2) as PlayerId; // 1.3 / 4.1
+  const holyTo: PlayerId = randInt(h, 2) as PlayerId;        // 1.3 / 4.1
   const mk = (p: PlayerId): PlayerState => {
     const deck: CardInst[] = decks[p].map((cardId, i) => ({ uid: `p${p}c${i}`, cardId, owner: p }));
-    shuffle(h, deck);                                      // 4.2
+    shuffle(h, deck);                                          // 4.2
     return {
       ancient: p === holyTo ? 'holy-ancient' : 'dark-ancient',
       ancientHp: ANCIENT_HP, deck, hand: deck.splice(0, 5), graveyard: [], banished: [],
       energy: 0, energyCap: 8, lastStand: false, turnsTaken: 0, talent: 1, shards: 0,
       traps: [0, 1, 2].map(() => ({ coord: null, card: null, revealed: false })),
-      bridges: [false, false, false], spellsCastThisTurn: 0,
+      bridges: [false, false, false], spellsCastThisTurn: 0, spells: [], field: null, spellsNegated: 0,
     };
   };
   const players: [PlayerState, PlayerState] = [mk(0), mk(1)];
   const first = randInt(h, 2) as PlayerId;                   // 4.5
   const state: GameState = {
     seed, rng: h.rng, turn: 0, active: first, first, phase: 'setup', players,
-    units: [], corpses: {}, nextTokenId: 1, winner: null, winReason: null,
+    units: [], corpses: {}, nextTokenId: 1, winner: null, winReason: null, later: [], terrain: {},
   };
   return { state, events: [{ t: 'setup', first, holy: holyTo }] };
 }
 
-// ---------------------------------------------------------------- helpers
+// ---------------------------------------------------------------- terrain and movement
 
-export const unitAt = (s: GameState, p: Cell) => s.units.find((u) => eq(u.pos, p));
-export const getUnit = (s: GameState, uid: string) => s.units.find((u) => u.uid === uid);
-const cardOf = (u: Unit) => card(u.cardId);
-const isGroundLegal = (u: Unit, p: Cell) => onPlayfield(p) && (!isLava(p) || !!cardOf(u).firewalker);
+export const terrainAt = (s: GameState, p: Cell) => s.terrain[key(p)]?.make;
+const isLavaNow = (s: GameState, p: Cell) => isLava(p) || terrainAt(s, p) === 'lava';
+const canWalkLava = (s: GameState, u: Unit) => !!def(u).firewalker || hasMod(s, u, 'firewalker');
+const isGroundLegal = (s: GameState, u: Unit, p: Cell) =>
+  onPlayfield(p) && terrainAt(s, p) !== 'blocked' && (!isLavaNow(s, p) || canWalkLava(s, u));
+const canFly = (u: Unit) => !!def(u).flying && !hasStatus(u, 'grounded');
 
 /** All cells a unit can reach this turn, with the path to each (excluding its start). */
 export function reachable(s: GameState, u: Unit): Map<string, Cell[]> {
-  const def = cardOf(u);
-  const flying = !!def.flying; // a landed flier takes off again when it moves (8.7)
+  const flying = canFly(u); // a landed flier takes off again when it moves (8.7)
   const out = new Map<string, Cell[]>();
   const seen = new Set([key(u.pos)]);
   let frontier: { p: Cell; path: Cell[] }[] = [{ p: u.pos, path: [] }];
-  for (let step = 0; step < u.speed; step++) {
+  const speed = speedOf(s, u);
+  for (let step = 0; step < speed; step++) {
     const nextF: typeof frontier = [];
     for (const { p, path } of frontier) {
       for (const n of orthoNeighbours(p)) {
         const k = key(n);
         if (seen.has(k)) continue;
         const occupied = !!unitAt(s, n);
-        if (!flying && (occupied || !isGroundLegal(u, n))) continue;
+        if (!flying && (occupied || !isGroundLegal(s, u, n))) continue;
         seen.add(k);
         const np = [...path, n];
-        if (!occupied) out.set(k, np);
+        if (!occupied && terrainAt(s, n) !== 'blocked') out.set(k, np);
         nextF.push({ p: n, path: np });
       }
     }
@@ -87,82 +94,70 @@ export function reachable(s: GameState, u: Unit): Map<string, Cell[]> {
 }
 
 function validatePath(s: GameState, u: Unit, path: Cell[], land: boolean) {
-  const def = cardOf(u);
-  if (path.length > u.speed) fail(`path longer than Speed ${u.speed}`);
+  const speed = speedOf(s, u);
+  if (path.length > speed) fail(`path longer than Speed ${speed}`);
   let prev = u.pos;
   for (const p of path) {
     if (!onPlayfield(p)) fail('path leaves the playfield');
     if (manhattan(prev, p) !== 1) fail('movement is orthogonal, one cell per step (8.1)');
-    if (!def.flying) {
+    if (!canFly(u)) {
       if (unitAt(s, p)) fail('monsters block movement (8.2)');
-      if (!isGroundLegal(u, p)) fail('ground monsters cannot enter lava (8.3)');
+      if (!isGroundLegal(s, u, p)) fail('ground monsters cannot enter lava (8.3)');
     }
     prev = p;
   }
   const end = path[path.length - 1];
   if (end && unitAt(s, end)) fail('cannot end on an occupied cell (7.3)');
-  if (land && !isGroundLegal(u, end ?? u.pos)) fail('cannot land on lava (8.7)');
+  if (end && terrainAt(s, end) === 'blocked') fail('that cell cannot be entered');
+  if (land && !isGroundLegal(s, u, end ?? u.pos)) fail('cannot land on lava (8.7)');
 }
 
-/** True if `atk` (at cell `from`) may attack target `t` right now. */
+// ---------------------------------------------------------------- attacks
+
+const attackKind = (u: Unit) => def(u).attack;
+export const isAirborne = (u: Unit) => u.airborne && !!def(u).flying;
+
+/** True if unit `a` (standing at `from`) may attack target `t` right now. */
 export function canAttack(s: GameState, a: Unit, from: Cell, t: Target): boolean {
-  const def = cardOf(a);
-  if (def.attack === 'none' || !def.attack) return false;
+  const kind = attackKind(a);
+  if (kind === 'none' || !kind) return false;
+  if (hasStatus(a, 'noAttack') || hasStatus(a, 'noAct') || hasStatus(a, 'pinned') || hasStatus(a, 'underground') || hasStatus(a, 'slumber') || hasStatus(a, 'cannotActNext')) return false;
   if ('ancient' in t) {
     if (t.ancient === a.owner) return false;
-    if (a.airborne) return false;                                     // 8.6
+    if (isAirborne(a)) return false;                                   // 8.6
     const ac = ancientCell(t.ancient);
-    if (def.attack === 'melee') return adjacent(from, ac);
-    return manhattan(from, ac) <= Math.min(2, def.range ?? 1);         // 9.4
+    if (kind === 'melee') return adjacent(from, ac);
+    return manhattan(from, ac) <= Math.min(2, def(a).range ?? 1);       // 9.4
   }
   const d = getUnit(s, t.unit);
   if (!d || d.owner === a.owner) return false;
-  if (def.attack === 'melee') {
-    if (!adjacent(from, d.pos)) return false;                         // 9.1
-    if (d.airborne && !def.reach) return false;                       // 8.6
+  if (hasStatus(d, 'underground')) return false;
+  if (kind === 'melee') {
+    if (!adjacent(from, d.pos)) return false;                          // 9.1
+    if (isAirborne(d) && !hasReach(s, a) && !hasMod(s, d, 'lowFlying')) return false; // 8.6
     return true;
   }
-  return manhattan(from, d.pos) <= (def.range ?? 1);                  // 9.2
+  return manhattan(from, d.pos) <= (def(a).range ?? 1);                 // 9.2
 }
 
-function gainShards(s: GameState, p: PlayerId, n: number, ev: GameEvent[]) {
-  const ps = s.players[p];
-  ps.shards += n;
-  while (ps.shards >= SHARDS_PER_TALENT) {                            // 12.3
-    ps.shards -= SHARDS_PER_TALENT;
-    ps.talent += 1;
-    ev.push({ t: 'talentForged', player: p });
-  }
-}
+const hasReach = (s: GameState, u: Unit) => !!def(u).reach || hasMod(s, u, 'reach');
 
-function destroy(s: GameState, u: Unit, by: PlayerId | null, ev: GameEvent[]) {
-  s.units = s.units.filter((x) => x.uid !== u.uid);
-  const def = cardOf(u);
-  ev.push({ t: 'destroyed', unit: u.uid, cardId: u.cardId, at: u.pos, by });
-  if (!u.token) {
-    s.corpses[key(u.pos)] = { cardId: u.cardId, owner: u.owner, token: false }; // 8.4
-    s.players[u.owner].graveyard.push({ uid: u.uid, cardId: u.cardId, owner: u.owner });
-  }
-  if (by !== null && by !== u.owner && !u.token && def.cls !== 'hero') {
-    gainShards(s, by, def.level ?? 0, ev);                            // 12.3-12.5
-  }
-  if (def.cls === 'hero' && u.talent) {                               // 12.7
-    s.players[other(u.owner)].talent += 1;
-    ev.push({ t: 'talentLost', from: u.owner, to: other(u.owner) });
-  }
-}
-
-function damageUnit(s: GameState, u: Unit, amount: number, by: PlayerId, ev: GameEvent[]) {
-  u.hp -= amount;
-  ev.push({ t: 'damage', unit: u.uid, amount, hp: u.hp });
-  if (u.hp <= 0) destroy(s, u, by, ev);                               // 1.4
+function attackTags(s: GameState, a: Unit) {
+  const tags = new Set<import('./effects').Tag>(['attack', attackKind(a) === 'ranged' ? 'ranged' : 'melee']);
+  for (const m of modsOn(s, a)) for (const t of m.attackTags ?? []) tags.add(t);
+  return [...tags];
 }
 
 function damageAncient(s: GameState, p: PlayerId, amount: number, ev: GameEvent[]) {
   const ps = s.players[p];
   ps.ancientHp -= amount;
   ev.push({ t: 'ancientDamage', player: p, amount, hp: ps.ancientHp });
-  if (!ps.lastStand && ps.ancientHp <= LAST_STAND_HP && ps.ancientHp > 0) { // 6.3
+  checkLastStand(s, p, ev);
+}
+
+function checkLastStand(s: GameState, p: PlayerId, ev: GameEvent[]) {
+  const ps = s.players[p];
+  if (!ps.lastStand && ps.ancientHp <= LAST_STAND_HP && ps.ancientHp > 0) {  // 6.3
     ps.lastStand = true;
     ps.energyCap = 9;
     ev.push({ t: 'lastStand', player: p });
@@ -178,55 +173,111 @@ function endGame(s: GameState, winner: PlayerId, reason: string, ev: GameEvent[]
   ev.push({ t: 'gameOver', winner, reason });
 }
 
-function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[]) {
-  const def = cardOf(a);
+function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: { noRetaliation?: boolean } = {}) {
+  const atk = atkOf(s, a);
+  a.attacksMade += 1;
   if ('ancient' in t) {
-    const close = def.attack === 'ranged' && adjacent(a.pos, ancientCell(t.ancient));
-    const dmg = close ? Math.floor(a.atk * 0.25) : a.atk;
+    const close = attackKind(a) === 'ranged' && adjacent(a.pos, ancientCell(t.ancient));
     ev.push({ t: 'attack', unit: a.uid, target: t });
-    damageAncient(s, t.ancient, dmg, ev);
+    damageAncient(s, t.ancient, close ? Math.floor(atk * 0.25) : atk, ev);
     return;
   }
   const d = getUnit(s, t.unit)!;
-  const close = def.attack === 'ranged' && adjacent(a.pos, d.pos);    // 9.7
-  const dmg = close ? Math.floor(a.atk * 0.25) : a.atk;
+  const close = attackKind(a) === 'ranged' && adjacent(a.pos, d.pos);  // 9.7
   ev.push({ t: 'attack', unit: a.uid, target: t });
-  damageUnit(s, d, dmg, a.owner, ev);                                 // 9.5
+  const dealt = hitUnit(s, d, { amount: close ? Math.floor(atk * 0.25) : atk, tags: attackTags(s, a), by: a.owner, src: a, isAttack: true }, ev);
   const alive = getUnit(s, d.uid);
-  if (!alive) return;                                                 // 9.6: destroyed defender deals nothing
-  const dd = cardOf(d);
-  if (dd.attack !== 'melee' || d.airborne || !adjacent(a.pos, d.pos)) return;
-  if (a.airborne && !dd.reach) return; // assumption A2: retaliation is a melee hit, needs Reach vs a flier
-  const back = Math.floor(d.atk * 0.5);
-  ev.push({ t: 'retaliate', unit: d.uid, target: a.uid, amount: back });
-  damageUnit(s, a, back, d.owner, ev);                                // 9.8
+  if (dealt > 0 && getUnit(s, a.uid)) {
+    a.hits[d.uid] = (a.hits[d.uid] ?? 0) + 1;
+    if (alive) {
+      fire(s, 'hitUnit', a, { player: a.owner, self: a, target: d }, ev);
+      onHitSpecials(s, a, d, ev);
+    }
+  }
+  // Bat Wing Demon: must land for 1 turn after it attacks
+  const fl = effectsOf(a.cardId).forcedLanding;
+  if (fl && fl.every === 0 && getUnit(s, a.uid)) { a.airborne = false; a.statuses.push({ k: 'grounded', left: 1, owner: a.owner }); }
+  const live = getUnit(s, d.uid);
+  if (!live || opts.noRetaliation) return;                             // 9.6
+  if (attackKind(live) !== 'melee' || isAirborne(live) || !adjacent(a.pos, live.pos)) return;
+  if (hasStatus(live, 'noAct') || hasStatus(live, 'pinned') || hasStatus(live, 'slumber')) return;
+  if (isAirborne(a) && !hasReach(s, live)) return; // A2
+  const mult = modsOn(s, live).find((m) => m.retaliationMult)?.retaliationMult ?? 1;
+  const back = Math.floor(atkOf(s, live) * 0.5 * mult);
+  ev.push({ t: 'retaliate', unit: live.uid, target: a.uid, amount: back });
+  hitUnit(s, a, { amount: back, tags: attackTags(s, live), by: live.owner, src: live, isAttack: true }, ev); // 9.8
+}
+
+/** On-hit effects whose numbers depend on hit counts (Stab, Bleed). */
+function onHitSpecials(s: GameState, a: Unit, d: Unit, ev: GameEvent[]) {
+  const id = def(a).id;
+  if ((id === 'ghost' || id === 'marvelous-hunter') && a.hits[d.uid] === 2 && !a.tokenOf) {
+    const pct = id === 'ghost' ? 30 : 25;
+    hitUnit(s, d, { amount: Math.floor((maxHpOf(s, d) * pct) / 100), tags: ['effect'], by: a.owner, src: a }, ev);
+  }
+}
+
+// ---------------------------------------------------------------- traps
+
+function triggerTrap(s: GameState, u: Unit, at: Cell, ev: GameEvent[]): boolean {
+  const owner = other(u.owner);
+  const enemy = s.players[owner];
+  const slot = enemy.traps.find((t) => t.card && t.coord && eq(t.coord, at));
+  if (!slot) return false;
+  const ci = slot.card!;
+  ev.push({ t: 'trap', owner, cardId: ci.cardId, at, unit: u.uid });
+  slot.card = null;
+  slot.revealed = true;                                                // 10.6
+  enemy.graveyard.push(ci);
+  const immune = modsOn(s, u).some((m) => m.immune?.includes('trap'));
+  if (!immune) runTrap(s, ci, owner, at, u, ev);
+  return true;
+}
+
+function runTrap(s: GameState, ci: CardInst, owner: PlayerId, at: Cell, target: Unit | undefined, ev: GameEvent[]) {
+  const ctx: Ctx = { player: owner, target, cell: at, attacker: target, srcCard: ci.cardId };
+  for (const ab of effectsOf(ci.cardId).abilities) {
+    if (!ab.do) continue;
+    if (ci.cardId === 'slime' && target && !matches(target, { types: ['Undead', 'Human'] })) continue;
+    // a trap's own summon lands next to the cell when the entering monster stands on it
+    const verbs = ab.do.map((v) => (v.v === 'summon' && v.where === 'trapCell' && target && eq(target.pos, at) ? { ...v, where: 'adjacent' as const } : v));
+    runVerbs(s, verbs, ctx, ev, ci.uid);
+  }
 }
 
 function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEvent[]): boolean {
-  const def = cardOf(u);
-  if (path.length && def.flying) u.airborne = true;                    // takes off when it moves (8.7)
-  const enemy = s.players[other(u.owner)];
-  for (const p of path) {
+  if (path.length && canFly(u)) u.airborne = true;                    // takes off when it moves (8.7)
+  for (let i = 0; i < path.length; i++) {
+    const p = path[i];
     u.pos = p;
-    const triggers = !u.airborne || (land && p === path[path.length - 1]);
-    if (!triggers) continue;
-    // A landed flier only touches the ground on its final cell (8.5).
-    const slot = enemy.traps.find((t) => t.card && t.coord && eq(t.coord, p));
-    if (slot) {
-      ev.push({ t: 'trap', owner: other(u.owner), cardId: slot.card!.cardId, at: p, unit: u.uid });
-      enemy.graveyard.push(slot.card!);
-      slot.card = null;
-      slot.revealed = true;                                            // 10.6
-      // Trap effects are card data (step 1b). Assumption A3: movement stops on the trap cell.
-      if (def.flying && land) u.airborne = false;
-      ev.push({ t: 'moved', unit: u.uid, to: p, stoppedByTrap: true });
-      return false;
+    const last = i === path.length - 1;
+    const touches = !isAirborne(u) || (land && last);                  // airborne passes over traps (8.5)
+    if (touches) {
+      if (land && last && def(u).flying) u.airborne = false;
+      if (triggerTrap(s, u, p, ev)) {
+        if (def(u).flying && land) u.airborne = false;
+        ev.push({ t: 'moved', unit: u.uid, to: p, stoppedByTrap: true });
+        return false;                                                  // A3
+      }
     }
   }
-  if (def.flying && land) u.airborne = false;
+  if (def(u).flying && land) u.airborne = false;
   if (path.length) ev.push({ t: 'moved', unit: u.uid, to: u.pos, airborne: u.airborne });
+  // Net of Thorns: an airborne monster ending within Range 2 of the trap's coordinate
+  if (getUnit(s, u.uid) && isAirborne(u)) {
+    const enemy = s.players[other(u.owner)];
+    const net = enemy.traps.find((t) => t.card?.cardId === 'net-of-thorns' && t.coord && manhattan(t.coord, u.pos) <= 2);
+    if (net) {
+      const ci = net.card!;
+      net.card = null; net.revealed = true; enemy.graveyard.push(ci);
+      ev.push({ t: 'trap', owner: other(u.owner), cardId: ci.cardId, at: net.coord, unit: u.uid });
+      runTrap(s, ci, other(u.owner), net.coord!, u, ev);
+    }
+  }
   return true;
 }
+
+// ---------------------------------------------------------------- turns
 
 function startTurn(s: GameState, p: PlayerId, ev: GameEvent[]) {
   s.turn += 1;
@@ -237,14 +288,14 @@ function startTurn(s: GameState, p: PlayerId, ev: GameEvent[]) {
   ps.spellsCastThisTurn = 0;
   for (const u of s.units) if (u.owner === p) { u.acted = false; u.summonedInMain2 = false; }
   ev.push({ t: 'turnStart', player: p, turn: s.turn });
-  // Draw phase (1.2, 4.5: the first player draws too)
-  const drawn = ps.deck.shift();
+  const drawn = ps.deck.shift();                                       // Draw (1.2, 4.5)
   if (!drawn) { endGame(s, other(p), 'deck out', ev); return; }
   ps.hand.push(drawn);
   ev.push({ t: 'draw', player: p });
-  // Standby: energy (6.1, 6.5)
-  ps.energy = Math.min(1 + ps.turnsTaken, ps.energyCap);
-  if (p !== s.first && ps.turnsTaken === 1) ps.energy += 1;
+  ps.energy = Math.min(1 + ps.turnsTaken, ps.energyCap);               // Standby (6.1)
+  if (p !== s.first && ps.turnsTaken === 1) ps.energy += 1;            // 6.5
+  startTurnUpkeep(s, p, ev);
+  checkLastStand(s, p, ev);
 }
 
 function checkBridges(s: GameState) {
@@ -261,18 +312,180 @@ export function summonCells(s: GameState, p: PlayerId): Cell[] {
   BRIDGE_COLS.forEach((c, i) => {
     if (s.players[p].bridges[i]) for (const r of ownBridgeRows(p)) cells.push({ c, r });
   });
-  return cells.filter((x) => !unitAt(s, x));
+  return cells.filter((x) => !unitAt(s, x) && terrainAt(s, x) !== 'blocked');
 }
 
 /** Why player p cannot Normal Summon card `cardId` right now, or null if they can (6.4, 7.4, 7.5). */
-export function summonBlock(s: GameState, p: PlayerId, cardId: string): string | null {
-  const def = card(cardId);
-  if (def.kind !== 'monster') return 'not a monster';
-  if ((def.level ?? 0) > s.players[p].energy) return `needs ${def.level} Energy, have ${s.players[p].energy}`;
+export function summonBlock(s: GameState, p: PlayerId, cardId: string, tribute?: string): string | null {
+  const d = card(cardId);
+  if (d.kind !== 'monster') return 'not a monster';
+  if ((d.level ?? 0) > s.players[p].energy) return `needs ${d.level} Energy, have ${s.players[p].energy}`;
   const mine = s.units.filter((u) => u.owner === p);
+  const trib = effectsOf(cardId).tribute;
+  if (trib) {
+    const t = tribute ? getUnit(s, tribute) : mine.find((u) => u.cardId === trib.of && u.turnsOnField > 1);
+    if (!t || t.owner !== p || t.cardId !== trib.of) return `needs a ${card(trib.of).name} to tribute`;
+    if (trib.notSameTurn && t.turnsOnField <= 1) return 'cannot tribute a monster summoned this turn';
+    return null; // replaces the tribute, so the cap is not exceeded
+  }
   if (mine.filter((u) => !u.special).length >= FIELD_CAP) return 'field cap 10 (7.5)';
-  if (def.cls === 'boss' && mine.filter((u) => cardOf(u).cls === 'boss').length >= BOSS_FIELD_CAP) return 'max 2 Bosses (7.4)';
+  if (d.cls === 'boss' && mine.filter((u) => def(u).cls === 'boss').length >= BOSS_FIELD_CAP) return 'max 2 Bosses (7.4)';
   return null;
+}
+
+/** R3: traps that name a kind of cell may only go into a trap cell bound to such a cell. */
+export function trapSetBlock(cardId: string, c: Cell, p: PlayerId): string | null {
+  const cond = effectsOf(cardId).spell?.setCondition;
+  if (cond === 'bridgeCell' && !isBridge(c)) return 'this trap must be bound to a Bridge cell';
+  if (cond === 'bridgeCellOwnSide' && !(isBridge(c) && ownBridgeRows(p).includes(c.r))) return 'this trap must be bound to a Bridge cell on your side';
+  if (cond === 'nextToLava' && ![-1, 0, 1].some((dc) => [-1, 0, 1].some((dr) => isLava({ c: c.c + dc, r: c.r + dr })))) return 'this trap must be bound next to Lava';
+  return null;
+}
+
+// ---------------------------------------------------------------- spells
+
+export type SpellBlock = string | null;
+
+function controls(s: GameState, p: PlayerId, f: import('./effects').Filter) {
+  return s.units.some((u) => u.owner === p && matches(u, f));
+}
+
+/** Why `ci` cannot be cast now with this aim, or null. Covers 10.1-10.5 and each card's own limits. */
+export function castBlock(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | undefined): SpellBlock {
+  const d = card(ci.cardId);
+  if (d.kind !== 'spell') return 'not a spell';
+  if (s.phase !== 'main1' && s.phase !== 'main2' && d.spellType !== 'quick') return 'cast in a Main Phase';
+  const ps = s.players[p];
+  if (ps.spellsNegated > 0) return 'spells are negated (Vow of Silence)';
+  const fx = effectsOf(ci.cardId);
+  const sp = fx.spell ?? {};
+  const quick = d.spellType === 'quick';
+  const allowed = 1 + s.units.filter((u) => u.owner === p).reduce((t, u) => t + (modsOn(s, u).find((m) => m.extraSpellsPerTurn)?.extraSpellsPerTurn ?? 0), 0);
+  if (!quick && ps.spellsCastThisTurn >= allowed) return 'one spell per turn (10.1)';
+  if (d.spellType !== 'field' && ps.spells.length >= SPELL_CELLS) return 'all five spell cells are full (10.2)';
+  if (sp.requires && !controls(s, p, sp.requires)) return 'requires a monster you do not control';
+  if (d.text.includes('Priest Effect: Can only be used when you control a Priest') && !controls(s, p, { types: ['Priest'] })) return 'needs a Priest';
+  const tal = sp.cost?.talent ?? 0;
+  const needsTalent = sp.cost?.talentUnlessPriest ? (controls(s, p, { types: ['Priest'] }) ? 0 : tal) : tal;
+  if (ps.talent < needsTalent) return `needs ${needsTalent} Talent (C11)`;
+  if (sp.equipTo) {
+    if (sp.equipTo.ancient) return null;
+    const u = aim?.unit ? getUnit(s, aim.unit) : undefined;
+    if (!u) return 'choose a monster to equip';
+    if (u.owner !== p && !sp.equipTo.enemyToo) return 'equip to your own monster';
+    const f = { ...sp.equipTo };
+    if (ci.cardId === 'great-lightning-spear') { if (!matches(u, { types: ['Warrior'] }) || !matches(u, { types: ['Priest'] })) return 'needs a Warrior Priest'; }
+    else if (!matches(u, f)) return 'that monster cannot hold this card';
+    if (modsOn(s, u).some((m) => m.immune?.includes('spell')) && u.owner !== p) return 'immune to spells';
+  }
+  if (ci.cardId === 'swarm') {
+    const u = aim?.unit ? getUnit(s, aim.unit) : undefined;
+    if (!u || u.owner !== p || (def(u).level ?? 0) > 2) return 'choose your Level 1 or 2 monster';
+  }
+  if (ci.cardId === 'downdraft') {
+    const u = aim?.unit ? getUnit(s, aim.unit) : undefined;
+    if (!u || !isAirborne(u)) return 'choose an airborne monster';
+  }
+  if (ci.cardId === 'hells-judgement') {
+    const u = aim?.unit ? getUnit(s, aim.unit) : undefined;
+    if (!u || u.owner !== p || !u.talent) return 'choose your Hero with its Talent unlocked';
+  }
+  if (ci.cardId === 'divine-blessing' && !ps.graveyard.some((c) => card(c.cardId).kind === 'monster')) return 'no monster in your Graveyard';
+  return null;
+}
+
+function cast(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | undefined, ev: GameEvent[]) {
+  const d = card(ci.cardId);
+  const ps = s.players[p];
+  const fx = effectsOf(ci.cardId);
+  const sp = fx.spell ?? {};
+  if (d.spellType !== 'quick') ps.spellsCastThisTurn += 1;
+  const tal = sp.cost?.talentUnlessPriest ? (controls(s, p, { types: ['Priest'] }) ? 0 : sp.cost.talent ?? 0) : sp.cost?.talent ?? 0;
+  ps.talent -= tal;
+  ev.push({ t: 'cast', player: p, cardId: ci.cardId, aim });
+  if (d.spellType === 'field') {                                       // 10.4
+    if (ps.field) ps.graveyard.push(ps.field);
+    ps.field = ci;
+    return;
+  }
+  const host = sp.equipTo ? (sp.equipTo.ancient ? 'ancient' : aim?.unit) : (ci.cardId === 'hells-judgement' ? aim?.unit : undefined);
+  const charges = sp.charges !== undefined
+    ? sp.charges + (s.units.some((u) => u.owner === p && def(u).id === 'sister-agnes') && d.text.includes('Priest Effect') ? 1 : 0)
+    : undefined;
+  ps.spells.push({ card: ci, host, left: sp.duration, charges, castTurn: s.turn });
+  const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
+  const ctx: Ctx = { player: p, srcCard: ci.cardId, target, cell: aim?.cell ?? target?.pos, host: host && host !== 'ancient' ? getUnit(s, host) : undefined };
+  // Equip and continuous spells act through their mods and triggers; one-shot spells run now.
+  if (!sp.equipTo) {
+    for (const ab of fx.abilities) if (!ab.on && ab.do && ab.kind === 'passive') runVerbs(s, ab.do, ctx, ev, ci.uid);
+  }
+  // City of the Gods etc. are field spells; Mark of Calamity is an ability, not a spell.
+}
+
+// ---------------------------------------------------------------- abilities (Active / anytime)
+
+export function findAbility(s: GameState, u: Unit, name: string): { ab: Ability; spellUid?: string } | null {
+  const own = abilitiesOf(u).find((a) => a.name === name && (a.kind === 'active' || a.kind === 'anytime'));
+  if (own) return { ab: own };
+  const eq_ = equipAbilities(s, u).find((x) => x.ability.name === name && x.ability.kind === 'active');
+  return eq_ ? { ab: eq_.ability, spellUid: eq_.spellUid } : null;
+}
+
+export function abilityBlock(s: GameState, u: Unit, name: string, aim: Aim | undefined, kind: 'active' | 'anytime'): string | null {
+  const f = findAbility(s, u, name);
+  if (!f || f.ab.kind !== kind) return 'no such ability';
+  const ab = f.ab;
+  const ps = s.players[u.owner];
+  if (hasStatus(u, 'noAct') || hasStatus(u, 'pinned') || hasStatus(u, 'slumber') || hasStatus(u, 'cannotActNext')) return 'this monster cannot act';
+  if (ab.cooldown && u.lastUsed[name] !== undefined && ps.turnsTaken - u.lastUsed[name] < ab.cooldown) return 'on cooldown';
+  if (ab.perTurn && u.lastUsed[name] === ps.turnsTaken) return 'once per turn';
+  if (ab.perDuel && (u.uses[name] ?? 0) >= ab.perDuel) return 'once per duel';
+  if (ab.charges && !f.spellUid && (u.uses[name] ?? 0) >= ab.charges) return 'no charges left';
+  if (ab.cost?.energy && ps.energy < ab.cost.energy) return 'not enough Energy';
+  if (ab.cost?.talent && ps.talent < ab.cost.talent) return 'not enough Talent';
+  if (ab.notes && !ab.do) return 'not yet playable (effect still in notes)';
+  const t = aim?.unit ? getUnit(s, aim.unit) : undefined;
+  if (ab.target === 'enemyUnit' && (!t || t.owner === u.owner)) return 'choose an enemy monster';
+  if (ab.target === 'allyUnit' && (!t || t.owner !== u.owner || t.uid === u.uid)) return 'choose another monster you control';
+  if (ab.target === 'anyUnit' && !t) return 'choose a monster';
+  if (t && ab.range && manhattan(u.pos, t.pos) > ab.range) return 'out of range';
+  if (ab.target === 'cell' && (!aim?.cell || (ab.range && manhattan(u.pos, aim.cell) > ab.range))) return 'choose a cell in range';
+  if (ab.target === 'direction' && (!aim?.dir || Math.abs(aim.dir.c) > 1 || Math.abs(aim.dir.r) > 1 || (!aim.dir.c && !aim.dir.r))) return 'choose a direction';
+  if (u.cardId === 'infested-ghoul' && t && !matches(t, { types: ['Undead', 'Human'] })) return 'Undead or Human only';
+  if (u.cardId === 'crow-demon' && t && def(t).cls !== 'hero') return 'Hero monsters only';
+  if (name === 'Dive Bomb' && t && !freeNeighbour(s, t.pos)) return 'no empty cell next to the target';
+  if (name === 'Massive Jump' && aim?.cell && (unitAt(s, aim.cell) || !onPlayfield(aim.cell))) return 'land on a free cell';
+  return null;
+}
+
+const freeNeighbour = (s: GameState, c: Cell) => {
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    const p = { c: c.c + dc, r: c.r + dr };
+    if ((dc || dr) && onPlayfield(p) && !unitAt(s, p) && !isLava(p)) return p;
+  }
+  return null;
+};
+
+function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, ev: GameEvent[]) {
+  const { ab, spellUid } = findAbility(s, u, name)!;
+  const ps = s.players[u.owner];
+  if (ab.cost?.energy) ps.energy -= ab.cost.energy;
+  if (ab.cost?.talent) ps.talent -= ab.cost.talent;
+  u.uses[name] = (u.uses[name] ?? 0) + 1;
+  u.lastUsed[name] = ps.turnsTaken;
+  const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
+  ev.push({ t: 'ability', unit: u.uid, name, aim });
+  if (name === 'Dive Bomb' && target) { u.pos = freeNeighbour(s, target.pos)!; u.airborne = false; }
+  const ctx: Ctx = { player: u.owner, self: u, target, cell: aim?.cell, dir: aim?.dir, host: spellUid ? u : undefined };
+  if (ab.do) runVerbs(s, ab.do, ctx, ev, spellUid ?? u.uid);
+  // Holy Slam / Hammer Time growth
+  if (spellUid) {
+    const slot = ps.spells.find((x) => x.card.uid === spellUid);
+    if (slot && slot.charges !== undefined) {
+      slot.charges -= 1;
+      if (slot.charges <= 0) { ps.spells = ps.spells.filter((x) => x !== slot); ps.graveyard.push(slot.card); } // R8
+    } else if (slot && ab.charges) { ps.spells = ps.spells.filter((x) => x !== slot); ps.graveyard.push(slot.card); }
+  }
 }
 
 // ---------------------------------------------------------------- reducer
@@ -287,8 +500,7 @@ export function apply(input: GameState, action: Action): Result {
     const ps = s.players[action.player];
     if (ps.traps[0].coord) fail('traps already bound');
     if (action.cells.length !== 3) fail('bind exactly 3 coordinates');
-    const keys = new Set(action.cells.map(key));
-    if (keys.size !== 3) fail('trap coordinates must be distinct');
+    if (new Set(action.cells.map(key)).size !== 3) fail('trap coordinates must be distinct');
     for (const c of action.cells) if (!onOwnHalf(action.player, c)) fail(`${key(c)} is not on your half`);
     action.cells.forEach((c, i) => (ps.traps[i].coord = { ...c }));
     ev.push({ t: 'trapsBound', player: action.player });
@@ -298,39 +510,70 @@ export function apply(input: GameState, action: Action): Result {
   if (s.phase === 'setup') fail('both players must bind trap coordinates first');
   if (action.type === 'concede') { endGame(s, other(action.player), 'concede', ev); return { state: s, events: ev }; }
   if (action.player !== s.active) fail('not your turn');
-  const ps = s.players[action.player];
+  const p = action.player;
+  const ps = s.players[p];
+  const main = s.phase === 'main1' || s.phase === 'main2';
 
   switch (action.type) {
     case 'summon': {
-      if (s.phase !== 'main1' && s.phase !== 'main2') fail('summon in a Main Phase');
+      if (!main) fail('summon in a Main Phase');
       const idx = ps.hand.findIndex((c) => c.uid === action.card);
       if (idx < 0) fail('card not in hand');
       const ci = ps.hand[idx];
-      const def = card(ci.cardId);
-      const block = summonBlock(s, action.player, ci.cardId);
+      const d = card(ci.cardId);
+      const block = summonBlock(s, p, ci.cardId, action.tribute);
       if (block) fail(block);
-      const cost = def.level ?? 0;                                     // 6.4
-      if (!summonCells(s, action.player).some((c) => eq(c, action.at))) fail('not a legal summon cell');
+      const trib = effectsOf(ci.cardId).tribute;
+      let at = action.at;
+      if (trib) {
+        const t = getUnit(s, action.tribute ?? '') ?? s.units.find((u) => u.owner === p && u.cardId === trib.of && u.turnsOnField > 1)!;
+        at = t.pos;                                                    // A6: appears where the tribute stood
+        destroyUnit(s, t, null, ev, undefined, { tribute: true });
+        delete s.corpses[key(at)];
+      } else if (!summonCells(s, p).some((c) => eq(c, at))) fail('not a legal summon cell');
       ps.hand.splice(idx, 1);
-      ps.energy -= cost;
-      s.units.push({
-        uid: ci.uid, cardId: ci.cardId, owner: action.player, pos: { ...action.at },
-        hp: def.hp!, maxHp: def.hp!, atk: def.atk!, speed: def.speed!, airborne: !!def.flying,
-        acted: false, summonedInMain2: s.phase === 'main2', special: false, token: false, talent: false,
-      });
-      ev.push({ t: 'summon', player: action.player, unit: ci.uid, cardId: ci.cardId, at: action.at });
+      ps.energy -= d.level ?? 0;                                       // 6.4
+      const u = newUnit({ uid: ci.uid, cardId: ci.cardId, owner: p, pos: { ...at }, hp: d.hp!, atk: d.atk!, speed: d.speed!,
+        airborne: !!d.flying, summonedInMain2: s.phase === 'main2', turnsOnField: 1 });
+      s.units.push(u);
+      ev.push({ t: 'summon', player: p, unit: ci.uid, cardId: ci.cardId, at });
+      fire(s, 'summoned', u, { player: p, self: u }, ev);
+      if (ps.field?.cardId === 'city-of-the-gods' && d.attribute === 'Light') {
+        for (const x of s.units) if (x.owner === p) x.hp = Math.min(maxHpOf(s, x), x.hp + 600);
+      }
       break;
     }
     case 'setTrap': {
-      if (s.phase !== 'main1' && s.phase !== 'main2') fail('set traps in a Main Phase');
+      if (!main) fail('set traps in a Main Phase');
       const idx = ps.hand.findIndex((c) => c.uid === action.card);
       if (idx < 0) fail('card not in hand');
-      if (card(ps.hand[idx].cardId).kind !== 'trap') fail('not a trap');
+      const ci = ps.hand[idx];
+      if (card(ci.cardId).kind !== 'trap') fail('not a trap');
       const slot = ps.traps[action.slot];
       if (!slot || slot.card) fail('trap cell is occupied');
+      const tb = trapSetBlock(ci.cardId, slot.coord!, p);
+      if (tb) fail(tb);
       slot.card = ps.hand.splice(idx, 1)[0];
       slot.revealed = false;
-      ev.push({ t: 'trapSet', player: action.player, slot: action.slot });
+      ev.push({ t: 'trapSet', player: p, slot: action.slot });
+      break;
+    }
+    case 'flipTrap': {                                                 // R4: Core Crystal only
+      const slot = ps.traps[action.slot];
+      if (!slot?.card || slot.card.cardId !== 'core-crystal') fail('only Core Crystal can be flipped by its owner');
+      const ci = slot.card;
+      slot.card = null; slot.revealed = true; ps.graveyard.push(ci);
+      runTrap(s, ci, p, slot.coord!, undefined, ev);
+      break;
+    }
+    case 'cast': {
+      const idx = ps.hand.findIndex((c) => c.uid === action.card);
+      if (idx < 0) fail('card not in hand');
+      const ci = ps.hand[idx];
+      const block = castBlock(s, p, ci, action.aim);
+      if (block) fail(block);
+      ps.hand.splice(idx, 1);
+      cast(s, p, ci, action.aim, ev);
       break;
     }
     case 'nextPhase': {
@@ -343,58 +586,87 @@ export function apply(input: GameState, action: Action): Result {
     case 'act': {
       if (s.phase !== 'battle') fail('monsters act in the Battle Phase (5.2)');
       const u = getUnit(s, action.unit);
-      if (!u || u.owner !== action.player) fail('not your monster');
-      if (u.acted || u.summonedInMain2) fail('this monster has already acted');
+      if (!u || u.owner !== p) fail('not your monster');
+      const rage = (modsOn(s, u).find((m) => m.attacksPerTurn)?.attacksPerTurn ?? 1) > u.attacksMade && u.acted && u.attacksMade > 0 && !action.path?.length && !!action.attack;
+      if ((u.acted && !rage) || u.summonedInMain2) fail('this monster has already acted');
+      if (action.attack && action.ability) fail('attack or use an Active effect, not both (5.2)');
       const path = action.path ?? [];
-      const def = cardOf(u);
-      const land = !!action.land && !!def.flying;
+      const land = !!action.land && !!def(u).flying;
+      if (path.length && speedOf(s, u) === 0) fail('this monster cannot move');
       validatePath(s, u, path, land);
+      if (action.ability) {
+        // check against the post-move position
+        const probe = structuredClone(s);
+        const pu = getUnit(probe, u.uid)!;
+        if (path.length) pu.pos = path[path.length - 1];
+        const b = abilityBlock(probe, pu, action.ability, action.aim, 'active');
+        if (b) fail(b);
+      }
       u.acted = true;
       const free = moveUnit(s, u, path, land, ev);
-      if (action.attack && getUnit(s, u.uid)) {
+      if (!getUnit(s, u.uid)) break;
+      if (action.attack) {
         if (!canAttack(s, u, u.pos, action.attack)) {
           if (free) fail('illegal attack target');
-          // stopped by a trap short of where it planned to attack from: the attack is lost
-        } else resolveAttack(s, u, action.attack, ev);
+        } else {
+          resolveAttack(s, u, action.attack, ev);
+          // Knight Mordred, Slashing Combo: call a coin; on a win, a Blast 3x3 sweep
+          const m = getUnit(s, u.uid);
+          if (m && def(m).id === 'knight-mordred' && !m.uses['Consumed by Darkness'] && randInt(s, 2) === 0) {
+            for (const e of s.units.filter((x) => x.owner !== p && Math.abs(x.pos.c - m.pos.c) <= 1 && Math.abs(x.pos.r - m.pos.r) <= 1)) {
+              hitUnit(s, e, { amount: atkOf(s, m), tags: ['melee', 'attack'], by: p, src: m, isAttack: true }, ev);
+            }
+          }
+          // Ring of Favor: 30% to attack twice
+          const r = getUnit(s, u.uid);
+          if (r && equipAbilities(s, r).some((x) => x.ability.name === 'Ring of Favor') && randInt(s, 10) < 3 && canAttack(s, r, r.pos, action.attack)) {
+            resolveAttack(s, r, action.attack, ev);
+          }
+        }
+      } else if (action.ability && free) {
+        useAbility(s, u, action.ability, action.aim, ev);
       }
+      break;
+    }
+    case 'use': {
+      const u = getUnit(s, action.unit);
+      if (!u || u.owner !== p) fail('not your monster');
+      const b = abilityBlock(s, u, action.ability, action.aim, 'anytime');
+      if (b) fail(b);
+      useAbility(s, u, action.ability, action.aim, ev);
       break;
     }
     case 'spendTalent': {
       const u = getUnit(s, action.unit);
-      if (!u || u.owner !== action.player || cardOf(u).cls !== 'hero') fail('target a Hero you control');
+      if (!u || u.owner !== p || def(u).cls !== 'hero') fail('target a Hero you control');
       if (u.talent) fail('Talent already unlocked on this Hero (12.6)');
       if (ps.talent < 1) fail('no Talent to spend');
       ps.talent -= 1;
       u.talent = true;
-      u.hp = u.maxHp;
+      u.hp = maxHpOf(s, u);
       ev.push({ t: 'talent', unit: u.uid });
       break;
     }
     case 'endTurn': {
       checkBridges(s);                                                 // End Phase (13)
-      // End Phase card effects (Infection etc.) arrive with the card data in step 1b.
+      endPhaseUpkeep(s, p, ev);
       const excess = ps.hand.length - HAND_LIMIT;                      // 5.1
       if (excess > 0) {
         const chosen = (action.discard ?? []).slice(0, excess);
         for (const uid of chosen) if (!ps.hand.some((c) => c.uid === uid)) fail('discard a card in hand');
-        // Not enough chosen: discard the most recently drawn cards not already chosen.
-        for (let i = ps.hand.length - 1; chosen.length < excess; i--) {
-          if (!chosen.includes(ps.hand[i].uid)) chosen.push(ps.hand[i].uid);
-        }
-        for (const uid of chosen) {
-          const i = ps.hand.findIndex((c) => c.uid === uid);
-          ps.graveyard.push(...ps.hand.splice(i, 1));
-        }
-        ev.push({ t: 'discard', player: action.player, n: excess });
+        for (let i = ps.hand.length - 1; chosen.length < excess; i--) if (!chosen.includes(ps.hand[i].uid)) chosen.push(ps.hand[i].uid);
+        for (const uid of chosen) ps.graveyard.push(...ps.hand.splice(ps.hand.findIndex((c) => c.uid === uid), 1));
+        ev.push({ t: 'discard', player: p, n: excess });
       }
       ps.energy = 0;                                                   // 6.2
-      ev.push({ t: 'turnEnd', player: action.player });
-      startTurn(s, other(action.player), ev);
+      ev.push({ t: 'turnEnd', player: p });
+      if ((s.phase as string) !== 'over') startTurn(s, other(p), ev);
       break;
     }
     default:
       fail('unknown action');
   }
+  for (const q of [0, 1] as PlayerId[]) if ((s.phase as string) !== 'over') checkLastStand(s, q, ev);
   return { state: s, events: ev };
 }
 
@@ -405,4 +677,4 @@ export function replay(game: NewGame, actions: Action[]): GameState {
   return s;
 }
 
-export { other };
+export { placeUnit, hitUnit, atkOf, maxHpOf, speedOf, def };

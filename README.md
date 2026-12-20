@@ -22,7 +22,7 @@ npm run duel -- 200 # play 200 headless duels and print a summary
 
 ## Status
 
-Step 1a (engine core) done: setup, trap binding, energy, summoning, bridge control,
+Step 1a (engine core) and 1b part 2 (effect interpreter, spells, traps, abilities) done.
 movement, flying, combat, retaliation, Ancient attacks, Last stand, Talent and shards,
 hand limit, deck-out, seeded replay, hidden-info view. Card effects, spells and
 trap effects come in step 1b.

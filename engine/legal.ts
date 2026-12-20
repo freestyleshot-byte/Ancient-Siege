@@ -1,7 +1,9 @@
 // Enumerates legal actions for the active player. Used by bots and the headless harness.
 import { isLava, onOwnHalf } from './board';
 import { card } from './cards';
-import { canAttack, getUnit, reachable, summonBlock, summonCells } from './game';
+import { abilitiesOf, def, equipAbilities } from './interp';
+import type { Aim } from './types';
+import { abilityBlock, canAttack, castBlock, getUnit, reachable, summonBlock, summonCells, trapSetBlock } from './game';
 import type { Action, Cell, GameState, PlayerId, Target } from './types';
 
 export function attackTargets(s: GameState, uid: string, from: Cell): Target[] {
@@ -30,6 +32,25 @@ export function unitActions(s: GameState, uid: string): Action[] {
       if (land && isLava(end) && !card(u.cardId).firewalker) continue; // cannot land on lava (8.7)
       out.push({ type: 'act', player: u.owner, unit: uid, path, land });
       for (const t of attackTargets(tmp, uid, end)) out.push({ type: 'act', player: u.owner, unit: uid, path, land, attack: t });
+      const pu = tmp.units.find((x) => x.uid === uid)!;
+      const names = [...abilitiesOf(pu), ...equipAbilities(tmp, pu).map((x) => x.ability)].filter((a) => a.kind === 'active').map((a) => a.name);
+      for (const name of names) for (const aim of aims(tmp, pu.owner, end)) {
+        if (!abilityBlock(tmp, pu, name, aim, 'active')) out.push({ type: 'act', player: u.owner, unit: uid, path, land, ability: name, aim });
+      }
+    }
+  }
+  return out;
+}
+
+/** Candidate aims for an ability or spell: no aim, every unit, cells and directions near `from`. */
+export function aims(s: GameState, p: PlayerId, from?: Cell): (Aim | undefined)[] {
+  const out: (Aim | undefined)[] = [undefined];
+  for (const u of s.units) out.push({ unit: u.uid });
+  if (from) {
+    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) if (dc || dr) out.push({ dir: { c: dc, r: dr } });
+    for (let dc = -3; dc <= 3; dc++) for (let dr = -3; dr <= 3; dr++) {
+      const c = { c: from.c + dc, r: from.r + dr };
+      if (c.c >= 1 && c.c <= 5 && c.r >= 4 && c.r <= 15 && Math.abs(dc) + Math.abs(dr) <= 3) out.push({ cell: c });
     }
   }
   return out;
@@ -51,17 +72,26 @@ export function legalActions(s: GameState): Action[] {
       if (def.kind === 'monster' && !summonBlock(s, p, ci.cardId)) {
         for (const at of cells) out.push({ type: 'summon', player: p, card: ci.uid, at });
       }
+      if (def.kind === 'spell') {
+        for (const aim of aims(s, p)) if (!castBlock(s, p, ci, aim)) out.push({ type: 'cast', player: p, card: ci.uid, aim });
+      }
       if (def.kind === 'trap') {
-        ps.traps.forEach((t, slot) => { if (!t.card) out.push({ type: 'setTrap', player: p, card: ci.uid, slot }); });
+        ps.traps.forEach((t, slot) => { if (!t.card && !trapSetBlock(ci.cardId, t.coord!, p)) out.push({ type: 'setTrap', player: p, card: ci.uid, slot }); });
       }
     }
   }
   if (s.phase === 'battle') {
     for (const u of s.units) if (u.owner === p && !u.acted && !u.summonedInMain2) out.push(...unitActions(s, u.uid));
   }
+  for (const u of s.units) {
+    if (u.owner !== p) continue;
+    for (const a of abilitiesOf(u)) if (a.kind === 'anytime') for (const aim of [undefined]) {
+      if (!abilityBlock(s, u, a.name, aim, 'anytime')) out.push({ type: 'use', player: p, unit: u.uid, ability: a.name, aim });
+    }
+  }
   if (ps.talent > 0) {
     for (const u of s.units) {
-      if (u.owner === p && !u.talent && card(u.cardId).cls === 'hero') out.push({ type: 'spendTalent', player: p, unit: u.uid });
+      if (u.owner === p && !u.talent && def(u).cls === 'hero') out.push({ type: 'spendTalent', player: p, unit: u.uid });
     }
   }
   if (s.phase !== 'main2') out.push({ type: 'nextPhase', player: p });

@@ -36,3 +36,9 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - A3 A monster that triggers a trap stops on the trap cell.
 - A4 Opponents see that a trap cell is armed, not the card or coordinate.
 - A5 Reach is on 1 monster (Halberdier) plus Spear Drill, as printed.
+
+## Engine assumptions (1b)
+- A6 Tribute summons (Stray Demon, Demon Firesage) still pay Energy equal to Level (6.4) and appear in the tributed monster's cell. The tributed monster pays no shards.
+- A7 Timed effects count down at the start of their creator's turns, so "for 1 turn" placed on an enemy covers the enemy's whole next turn (applies R5).
+- A8 "Infection N (Passive)" on a monster means it infects monsters it damages, as Plague Rat's text spells out.
+- A9 Spell and ability targets with "random" or "choose" are picked by the acting player; where the engine must choose (searches), it takes the first match in deck order, then shuffles the deck.

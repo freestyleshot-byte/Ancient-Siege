@@ -23,8 +23,8 @@ export const EFFECTS: Record<string, CardEffects> = {
     { name: 'Crystal Breath', kind: 'active', target: 'direction', do: [
       { v: 'deal', to: { line: 3, who: 'enemies', diagonal: true }, amount: { pct: 100, of: 'self', stat: 'atk' }, tags: ['magic', 'crystal'] },
       { v: 'restrict', to: { line: 3, who: 'enemies', diagonal: true }, status: 'crystallised', turns: 1 },
-      { v: 'later', when: 'opponentEndPhase', do: [{ v: 'destroy', to: { field: 'enemies' } }] },
-    ], notes: 'later-destroy applies only to units still marked crystallised' },
+      { v: 'later', when: 'opponentEndPhase', do: [{ v: 'destroy', to: { field: 'enemies' }, marked: 'crystallised' }] },
+    ] },
     { name: 'Master Sorcery', kind: 'passive', mods: { extraSpellsPerTurn: 1 } },
   ] },
   'undead-crystal-soldier': { abilities: [] },

@@ -47,7 +47,39 @@ export interface Unit {
   special: boolean;     // placed by an effect: does not count toward the field cap (7.5)
   token: boolean;
   talent: boolean;      // Hero Talent Effect unlocked (12.6)
+  statuses: Status[];
+  equips: string[];     // uids of equip spells attached (they live in the owner's spell cells)
+  bonus: { atk: number; maxHp: number; speed: number }; // permanent changes from effects
+  uses: Record<string, number>;   // ability name -> times used (per duel / charges)
+  lastUsed: Record<string, number>; // ability name -> owner's turnsTaken when last used (cooldowns, per turn)
+  hits: Record<string, number>;   // target uid -> hits landed (Stab, Bleed)
+  attacksMade: number;  // this turn
+  turnsOnField: number; // owner's turns started with this unit on the field (Forced Landing)
+  tokenOf?: TokenStats; // set for tokens: their own stat line
 }
+
+export interface TokenStats { name: string; atk: number; hp: number; speed: number; types?: string[]; cannotAct?: boolean }
+
+export interface Status {
+  k: string;            // StatusKind, or 'mod' for a timed stat change
+  n?: number;           // infection %, or mod amount
+  stat?: 'atk' | 'maxHp' | 'speed';
+  set?: number;         // mod that sets the stat instead of adding
+  left: number;         // turns remaining, counted on `owner`'s End Phases (R5); 99 = until removed
+  owner: PlayerId;
+  src?: string;         // uid of the unit that applied it (pins end when it dies)
+}
+
+export interface SpellSlot {
+  card: CardInst;
+  host?: string;        // unit uid for equips, 'ancient' for Corruption
+  left?: number;        // own turns remaining
+  charges?: number;
+  faceDown?: boolean;
+  castTurn: number;     // s.turn when it entered the cell
+}
+
+export interface Later { when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase'; owner: PlayerId; src: string; cardId: string; verbs: unknown[]; target?: string; cell?: Cell; dueTurn: number }
 
 export interface Corpse { cardId: string; owner: PlayerId; token: boolean }
 
@@ -69,6 +101,9 @@ export interface PlayerState {
   traps: TrapSlot[];    // exactly 3
   bridges: boolean[];   // control of bridges in columns 1, 3, 5 (11.2)
   spellsCastThisTurn: number;
+  spells: SpellSlot[];  // max 5 (10.2)
+  field: CardInst | null; // field spell cell (2.6, 10.4)
+  spellsNegated: number; // own turns left of Vow of Silence on this player
 }
 
 export type Phase = 'setup' | 'main1' | 'battle' | 'main2' | 'over';
@@ -86,18 +121,25 @@ export interface GameState {
   units: Unit[];
   corpses: Record<string, Corpse>; // key "c-r"
   nextTokenId: number;
+  later: Later[];
+  terrain: Record<string, { make: 'lava' | 'swamp' | 'blocked'; left: number; owner: PlayerId }>;
   winner: PlayerId | null;
   winReason: string | null;
 }
 
 export type Target = { unit: string } | { ancient: PlayerId };
+/** Where an ability or spell is aimed. */
+export interface Aim { unit?: string; cell?: Cell; dir?: Cell; ancient?: boolean }
 
 export type Action =
   | { type: 'bindTraps'; player: PlayerId; cells: Cell[] }
-  | { type: 'summon'; player: PlayerId; card: string; at: Cell }
+  | { type: 'summon'; player: PlayerId; card: string; at: Cell; tribute?: string }
   | { type: 'setTrap'; player: PlayerId; card: string; slot: number }
   | { type: 'nextPhase'; player: PlayerId }
-  | { type: 'act'; player: PlayerId; unit: string; path?: Cell[]; land?: boolean; attack?: Target }
+  | { type: 'act'; player: PlayerId; unit: string; path?: Cell[]; land?: boolean; attack?: Target; ability?: string; aim?: Aim }
+  | { type: 'use'; player: PlayerId; unit: string; ability: string; aim?: Aim }
+  | { type: 'cast'; player: PlayerId; card: string; aim?: Aim }
+  | { type: 'flipTrap'; player: PlayerId; slot: number }
   | { type: 'spendTalent'; player: PlayerId; unit: string }
   | { type: 'endTurn'; player: PlayerId; discard?: string[] }
   | { type: 'concede'; player: PlayerId };
