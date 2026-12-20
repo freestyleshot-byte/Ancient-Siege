@@ -3,7 +3,7 @@ import { isLava, onOwnHalf } from './board';
 import { card } from './cards';
 import { abilitiesOf, def, equipAbilities } from './interp';
 import type { Aim } from './types';
-import { abilityBlock, canAttack, castBlock, getUnit, reachable, summonBlock, summonCells, trapSetBlock } from './game';
+import { abilityBlock, canAttack, canLandAt, castBlock, getUnit, reachable, summonBlock, summonCells, trapSetBlock } from './game';
 import type { Action, Cell, GameState, PlayerId, Target } from './types';
 
 export function attackTargets(s: GameState, uid: string, from: Cell): Target[] {
@@ -29,7 +29,7 @@ export function unitActions(s: GameState, uid: string): Action[] {
       // Attack legality depends on airborne state after the move.
       const probe = { ...u, pos: end, airborne: flying ? (path.length ? !land : u.airborne && !land) : false };
       const tmp = { ...s, units: s.units.map((x) => (x.uid === uid ? probe : x)) };
-      if (land && isLava(end) && !card(u.cardId).firewalker) continue; // cannot land on lava (8.7)
+      if (land && !canLandAt(s, u, end)) continue; // cannot land on lava (8.7)
       out.push({ type: 'act', player: u.owner, unit: uid, path, land });
       for (const t of attackTargets(tmp, uid, end)) out.push({ type: 'act', player: u.owner, unit: uid, path, land, attack: t });
       const pu = tmp.units.find((x) => x.uid === uid)!;

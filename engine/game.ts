@@ -65,6 +65,7 @@ const isLavaNow = (s: GameState, p: Cell) => isLava(p) || terrainAt(s, p) === 'l
 const canWalkLava = (s: GameState, u: Unit) => !!def(u).firewalker || hasMod(s, u, 'firewalker');
 const isGroundLegal = (s: GameState, u: Unit, p: Cell) =>
   onPlayfield(p) && terrainAt(s, p) !== 'blocked' && (!isLavaNow(s, p) || canWalkLava(s, u));
+export const canLandAt = (s: GameState, u: Unit, p: Cell) => isGroundLegal(s, u, p);
 const canFly = (u: Unit) => !!def(u).flying && !hasStatus(u, 'grounded');
 
 /** All cells a unit can reach this turn, with the path to each (excluding its start). */
@@ -270,6 +271,7 @@ function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEv
   }
   if (def(u).flying && land) u.airborne = false;
   if (path.length) ev.push({ t: 'moved', unit: u.uid, to: u.pos, airborne: u.airborne });
+  let trapped = false;
   // Stone Guardian wakes when an enemy enters its Blast 3x3
   for (const g of s.units) if (g.owner !== u.owner && hasStatus(g, 'dormant') && Math.abs(g.pos.c - u.pos.c) <= 1 && Math.abs(g.pos.r - u.pos.r) <= 1) {
     g.statuses = g.statuses.filter((x) => x.k !== 'dormant');
@@ -282,6 +284,7 @@ function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEv
       const ci = ut.card!;
       ut.card = null; ut.revealed = true; enemy.graveyard.push(ci);
       ev.push({ t: 'trap', owner: other(u.owner), cardId: ci.cardId, at: ut.coord, unit: u.uid });
+      trapped = true;
       const lavas = [{ c: 2, r: 9 }, { c: 4, r: 9 }, { c: 2, r: 10 }, { c: 4, r: 10 }];
       const near = lavas.sort((x, y) => manhattan(x, u.pos) - manhattan(y, u.pos))[0];
       const step = Math.abs(near.c - u.pos.c) >= Math.abs(near.r - u.pos.r)
@@ -302,9 +305,10 @@ function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEv
       net.card = null; net.revealed = true; enemy.graveyard.push(ci);
       ev.push({ t: 'trap', owner: other(u.owner), cardId: ci.cardId, at: net.coord, unit: u.uid });
       runTrap(s, ci, other(u.owner), net.coord!, u, ev);
+      trapped = true;
     }
   }
-  return true;
+  return !trapped; // A3: a monster caught by a trap loses the attack it planned
 }
 
 // ---------------------------------------------------------------- turns
