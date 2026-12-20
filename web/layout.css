@@ -9,7 +9,7 @@ button:disabled { opacity: .4; }
 .bar .grow { flex: 1; }
 .bar b { font-family: var(--font-title); }
 .board { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(18, 1fr); gap: 2px; padding: 4px; min-height: 0; }
-.cell { position: relative; background: var(--cell); border-radius: 3px; display: flex; align-items: center; justify-content: center; overflow: hidden; background-size: cover; }
+.cell { position: relative; background-color: var(--cell); background-position: center; border-radius: 3px; display: flex; align-items: center; justify-content: center; overflow: hidden; background-size: cover; }
 .cell.home { background-color: var(--cell-home); }
 .cell.bridge { background-color: var(--cell-bridge); }
 .cell.lava { background-color: var(--cell-lava); }
@@ -34,7 +34,8 @@ button:disabled { opacity: .4; }
 .unit.done { opacity: .55; }
 .unit .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; padding: 0 2px; }
 .unit .st { color: var(--text); }
-.unit.ancient { font-size: 9px; }
+.cell .unit { background-size: contain; background-repeat: no-repeat; background-position: center; }
+.unit.ancient { font-size: 9px; justify-content: flex-end; background-color: transparent; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .hand { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--panel); min-height: 92px; }
 .card { flex: 0 0 66px; height: 80px; background: var(--card-bg); border-radius: var(--radius); padding: 4px; font-size: 10px; display: flex; flex-direction: column; justify-content: space-between; border: 2px solid var(--card-common); background-size: cover; }
 .card.elite { border-color: var(--card-elite); } .card.hero { border-color: var(--card-hero); } .card.boss { border-color: var(--card-boss); }
@@ -51,3 +52,8 @@ button:disabled { opacity: .4; }
 .menu h1 { font-family: var(--font-title); margin: 0 0 8px; }
 .menu .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .menu button.on { background: var(--accent); color: var(--accent-text); }
+.cell.anc-cell { overflow: visible; z-index: 2; }
+.unit.ancient { overflow: visible; }
+.unit.ancient img.anc { position: absolute; bottom: 30%; left: 50%; transform: translateX(-50%); height: 260%; pointer-events: none; z-index: -1; filter: drop-shadow(0 2px 3px #000); }
+.unit.ancient span { position: relative; }
+.unit.ancient.mine img.anc { bottom: auto; top: 20%; }

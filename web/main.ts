@@ -201,7 +201,7 @@ function render() {
     if (myTraps.has(k)) cls += ' mytrap';
     if (s.phase === 'setup' && ui.setup.some((x) => eq(x, cell))) cls += ' hl tgt';
     if (hl.has(k)) cls += ' hl' + (hl.get(k) ? ' tgt' : '');
-    const tile = cls.includes('lava') ? 'tile/lava' : cls.includes('bridge') ? 'tile/bridge' : cls.includes('home') ? 'tile/home' : 'tile/plain';
+    const tile = cls.includes('swamp') ? 'tile/swamp' : cls.includes('lava') ? 'tile/lava' : cls.includes('bridge') ? 'tile/bridge' : cls.includes('home') ? 'tile/home' : 'tile/plain';
     const el = h('div', { class: cls, style: bgImg(tile), onclick: () => tapCell(cell) });
     const u = unitAt(s, cell);
     if (u) {
@@ -212,7 +212,9 @@ function render() {
         h('span', { class: 'nm' }, u.tokenOf?.name ?? nm(u.cardId)), h('span', { class: 'st' }, `${u.atk}/${u.hp}`)));
     }
     for (const p of [0, 1] as PlayerId[]) if (eq(ancientCell(p), cell)) {
-      el.append(h('div', { class: `unit ancient ${p === ME ? 'mine' : 'enemy'}`, style: bgImg(s.players[p].ancient === 'holy-ancient' ? 'ancient/holy' : 'ancient/dark') },
+      const art = asset(s.players[p].ancient === 'holy-ancient' ? 'ancient/holy' : 'ancient/dark');
+      el.classList.add('anc-cell');
+      el.append(h('div', { class: `unit ancient ${p === ME ? 'mine' : 'enemy'}` }, art ? h('img', { class: 'anc', src: art, alt: '' }) : null,
         h('span', { class: 'nm' }, 'Ancient'), h('span', { class: 'st' }, String(s.players[p].ancientHp))));
     }
     board.append(el);

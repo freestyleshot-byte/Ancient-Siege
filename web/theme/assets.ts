@@ -3,19 +3,26 @@
 import iconFlying from './img/icon-flying.png';
 import iconMelee from './img/icon-melee.png';
 import iconRanged from './img/icon-ranged.png';
+import tPlain from './img/tile-plain.jpg';
+import tHome from './img/tile-home.jpg';
+import tBridge from './img/tile-bridge.jpg';
+import tLava from './img/tile-lava.jpg';
+import tSwamp from './img/tile-swamp.jpg';
+import aHoly from './img/ancient-holy.png';
+import aDark from './img/ancient-dark.png';
 
 export interface Slot { src: string | null; size: string; use: string }
 
 export const ASSETS: Record<string, Slot> = {
   'bg/menu':        { src: null, size: '1170x2532', use: 'Title / deck select screen background' },
   'bg/board':       { src: null, size: '1170x2532', use: 'Behind the 5x18 board during a duel' },
-  'tile/plain':     { src: null, size: '256x128', use: 'Normal playfield cell' },
-  'tile/home':      { src: null, size: '256x128', use: 'Home rows (behind each Ancient)' },
-  'tile/bridge':    { src: null, size: '256x128', use: 'Bridge cell, columns 1/3/5 in the middle' },
-  'tile/lava':      { src: null, size: '256x128', use: 'Lava cell' },
-  'tile/swamp':     { src: null, size: '256x128', use: 'Swamp cell (made by effects)' },
-  'ancient/holy':   { src: null, size: '512x512', use: 'Holy Ancient on the board' },
-  'ancient/dark':   { src: null, size: '512x512', use: 'Dark Ancient on the board' },
+  'tile/plain':     { src: tPlain, size: '256x128', use: 'Normal playfield cell' },
+  'tile/home':      { src: tHome, size: '256x128', use: 'Home rows (behind each Ancient)' },
+  'tile/bridge':    { src: tBridge, size: '256x128', use: 'Bridge cell, columns 1/3/5 in the middle' },
+  'tile/lava':      { src: tLava, size: '256x128', use: 'Lava cell' },
+  'tile/swamp':     { src: tSwamp, size: '256x128', use: 'Swamp cell (made by effects)' },
+  'ancient/holy':   { src: aHoly, size: '512x512', use: 'Holy Ancient on the board' },
+  'ancient/dark':   { src: aDark, size: '512x512', use: 'Dark Ancient on the board' },
   'frame/common':   { src: null, size: '600x840', use: 'Card frame, Common' },
   'frame/elite':    { src: null, size: '600x840', use: 'Card frame, Elite' },
   'frame/hero':     { src: null, size: '600x840', use: 'Card frame, Hero' },
