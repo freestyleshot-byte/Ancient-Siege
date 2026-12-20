@@ -42,3 +42,17 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - A7 Timed effects count down at the start of their creator's turns, so "for 1 turn" placed on an enemy covers the enemy's whole next turn (applies R5).
 - A8 "Infection N (Passive)" on a monster means it infects monsters it damages, as Plague Rat's text spells out.
 - A9 Spell and ability targets with "random" or "choose" are picked by the acting player; where the engine must choose (searches), it takes the first match in deck order, then shuffles the deck.
+
+## Engine assumptions (1b part 3)
+- A10 Quick play on the opponent's turn: the non-active player may cast a Quick play spell from hand between any two of the active player's actions. There is no chain or response stack.
+- A11 The Abyss gives +500 ATK to every Dark monster on the field, both sides ("all Dark Monsters"). Its free Tribute Summon is once per turn, Level 5+ Dark only, and appears in the first tribute's cell.
+- A12 Dragon's Roost's bridge summon adds nothing, because rule 11.3 already lets any monster be summoned to a held bridge. Only its +500 HP matters. Probably needs a new effect.
+- A13 Mark of Calamity lasts for the rest of the duel (the card gives no duration).
+- A14 Gliding Stab hits every enemy in the rectangle between Dietrich and the target at the start of your next turn.
+- A15 The Pursuer's quarry is chosen with the summon; if none is chosen the engine picks the enemy with the highest ATK.
+- A16 Jolly Cooperation: the summoned Hero is checked at your End Phase; it is destroyed if the targeted enemy was destroyed.
+
+## Not built yet
+- Elaith of the Darkmoon, Teleport (moves during the opponent's turn) and Silver Pendant (redirects an enemy effect): both need a response window in the opponent's turn.
+- Black Dragon of Calamity, Dark Fire Breath removing field spells from cells: field spells are not per-cell in the rules.
+- The Great Swamp and Lamia's swamp cells: the Infection after 2 turns in swamp. The -1 Speed works.

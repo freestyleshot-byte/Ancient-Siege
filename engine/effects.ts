@@ -16,6 +16,8 @@ export interface Filter {
   minLevel?: number;
   flying?: boolean;
   talent?: boolean;            // Hero with Talent unlocked
+  notTypes?: string[];         // none of these types (The Great Swamp)
+  onHeldBridge?: boolean;      // standing on a bridge its controller holds (Hold the Bridge)
 }
 
 /** Who an effect lands on. */
@@ -23,16 +25,17 @@ export type Sel =
   | 'self' | 'target' | 'attacker' | 'victim' | 'killer' | 'host'      // host = monster an equip is on
   | { area: 'adjacent' | 'blast3' | 'blast5'; of: 'self' | 'target' | 'cell' | 'host'; who: Who; filter?: Filter; includeSelf?: boolean }
   | { line: number; who: Who; diagonal?: boolean; filter?: Filter }
+  | { pathToTarget: true; who: Who }                                     // Gliding Stab
   | { field: Who; filter?: Filter };                                   // every monster on the field
 export type Who = 'enemies' | 'allies' | 'all';
 
 /** A number that may depend on the board. */
 export type Amount =
   | number
-  | { pct: number; of: 'self' | 'target' | 'host'; stat: 'atk' | 'hp' | 'maxHp' }
+  | { pct: number; of: 'self' | 'target' | 'host' | 'victim'; stat: 'atk' | 'hp' | 'maxHp' | 'baseAtk' | 'baseHp' }
   | { per: PerCount; each: number; base?: number | 'atk'; max?: number };
 export type PerCount = 'graveMonstersBoth' | 'mySpellsOnField' | 'undeadOnField' | 'dragonsAnywhere'
-  | 'myWarriors' | 'maxEnergy';
+  | 'myWarriors' | 'maxEnergy' | 'adjacentBeastInsectAllies' | 'enemiesAroundSelf' | 'highestPriestLevel';
 
 export type Stat = 'atk' | 'maxHp' | 'speed';
 
@@ -44,18 +47,20 @@ export type StatusKind =
   | 'grounded'                                 // cannot take off
   | 'pinned'                                   // held by another unit (Grab, Bonewheels, Crow Demon, Slime)
   | 'mist' | 'crystallised'                    // delayed destroy marks
-  | 'underground' | 'slumber' | 'cannotActNext';
+  | 'underground' | 'slumber' | 'cannotActNext' | 'dormant' | 'holding' | 'quarry' | 'bloodDrunk' | 'banishAtEnd';
 
 /** The verbs. */
 export type Verb =
-  | { v: 'deal'; to: Sel; amount: Amount; tags?: Tag[]; noRetaliation?: boolean }
+  | { v: 'deal'; to: Sel; amount: Amount; tags?: Tag[]; noRetaliation?: boolean; onKill?: Verb[] }
+  | { v: 'flag'; set: string }
+  | { v: 'destroyCards'; count: number; of: 'opponent' }
   | { v: 'heal'; to: Sel; amount: Amount }
   | { v: 'infect'; to: Sel; n: number }
   | { v: 'restrict'; to: Sel; status: StatusKind; turns: number; n?: number; chance?: number }
   | { v: 'modify'; to: Sel; stat: Stat; amount: Amount; turns?: number; setTo?: number }
   | { v: 'knockBack'; to: Sel; from: 'self' | 'attacker' | 'victim' }
   | { v: 'move'; who: Sel; to: 'chosenCell' | 'towardSelf' | 'swapChosenAlly' | 'leap'; range?: number }
-  | { v: 'summon'; what: SummonWhat; where: 'adjacent' | 'sameCell' | 'summonRow' | 'chosen' | 'trapCell'; count: number; canActNow?: boolean }
+  | { v: 'summon'; what: SummonWhat; where: 'adjacent' | 'sameCell' | 'summonRow' | 'chosen' | 'trapCell' | 'corpsesBlast5'; count: number; canActNow?: boolean }
   | { v: 'destroy'; to: Sel; banish?: boolean; marked?: StatusKind }
   | { v: 'draw'; count: number; from?: 'deck' | 'graveyard' | 'oppGraveyard'; filter?: CardFilter; untilFound?: boolean; who?: 'me' | 'opponent' }
   | { v: 'land'; to: Sel; grounded?: number; lavaKills?: boolean }
@@ -64,7 +69,7 @@ export type Verb =
   | { v: 'cell'; make: 'lava' | 'swamp' | 'blocked'; at: 'chosen' | 'trapCell' | 'line'; turns?: number; range?: number }
   | { v: 'negate'; what: 'spells'; turns: number }
   | { v: 'reveal'; what: 'traps'; area: 'adjacent' | 'blast3'; toBoth?: boolean }
-  | { v: 'later'; when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase'; do: Verb[] }
+  | { v: 'later'; when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase' | 'thisEndPhase'; do: Verb[] }
   | { v: 'chance'; pct: number; do: Verb[] }
   | { v: 'if'; cond: Cond; do: Verb[]; else?: Verb[] };
 
@@ -73,13 +78,15 @@ export type SummonWhat =
   | { card: string | CardFilter; from: ('deck' | 'hand' | 'graveyard')[] }
   | { copyOf: 'target' | 'self'; asToken: true };
 
-export interface CardFilter { id?: string; kind?: 'monster' | 'spell' | 'trap'; nameHas?: string; textHas?: string; filter?: Filter }
+export interface CardFilter { id?: string; uid?: string; kind?: 'monster' | 'spell' | 'trap'; nameHas?: string; textHas?: string; filter?: Filter }
 
 export type Cond =
   | { onLava: true }
   | { control: Filter }
   | { myAncientLower: true }
   | { targetIs: Filter }
+  | { victimIs: Filter }
+  | { targetAlive: true }
   | { coin: true };
 
 /** Always-on modifiers while the monster is on the field (or the equip/field spell is). */
@@ -94,10 +101,13 @@ export interface Mods {
   lowFlying?: boolean;                                  // Mosquito: melee may hit it while airborne
   attacksPerTurn?: number;
   retaliationMult?: number;
-  atk?: Amount; maxHp?: number; speed?: number;
+  atk?: Amount; maxHp?: Amount; speed?: number;
+  lifesteal?: boolean;                                  // heals the damage it deals (Blood Drunk)
   cannotBeNormalSummoned?: boolean;
   extraSpellsPerTurn?: number;
   infectionTicksExtra?: number;                         // Gaping Dragon
+  speedCap?: number;                                    // Walk of Peace
+  noForcedMove?: boolean;                               // Hold the Bridge
 }
 
 export type Trigger =
@@ -122,6 +132,9 @@ export interface Ability {
   range?: number;
   mods?: Mods;
   aura?: Aura;
+  /** For field and continuous spells: modifiers on every matching monster while the card is face up. */
+  fieldAura?: { who: Who; filter?: Filter; mods: Mods };
+  handled?: boolean;             // the notes describe behaviour the engine implements directly
   do?: Verb[];
   notes?: string;                // anything the data cannot yet express; the card test lists these
 }

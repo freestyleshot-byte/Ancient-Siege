@@ -22,7 +22,7 @@ npm run duel -- 200 # play 200 headless duels and print a summary
 
 ## Status
 
-Step 1a (engine core) and 1b part 2 (effect interpreter, spells, traps, abilities) done.
+Steps 1a (engine core) and 1b (all 137 cards as data, effect interpreter, spells, traps, abilities) done. 191 tests, including a full duel built around every card. See docs/rulings.md for every assumption and the few effects not built yet.
 movement, flying, combat, retaliation, Ancient attacks, Last stand, Talent and shards,
 hand limit, deck-out, seeded replay, hidden-info view. Card effects, spells and
 trap effects come in step 1b.

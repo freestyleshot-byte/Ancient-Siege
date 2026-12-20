@@ -56,6 +56,7 @@ export interface Unit {
   attacksMade: number;  // this turn
   turnsOnField: number; // owner's turns started with this unit on the field (Forced Landing)
   tokenOf?: TokenStats; // set for tokens: their own stat line
+  extraTypes?: string[]; // types gained from effects (Dragon Transformation, Blood Drunk)
 }
 
 export interface TokenStats { name: string; atk: number; hp: number; speed: number; types?: string[]; cannotAct?: boolean }
@@ -77,9 +78,10 @@ export interface SpellSlot {
   charges?: number;
   faceDown?: boolean;
   castTurn: number;     // s.turn when it entered the cell
+  cell?: Cell;          // where an area spell was aimed (Bountiful Sunlight)
 }
 
-export interface Later { when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase'; owner: PlayerId; src: string; cardId: string; verbs: unknown[]; target?: string; cell?: Cell; dueTurn: number }
+export interface Later { when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase' | 'thisEndPhase'; owner: PlayerId; src: string; cardId: string; verbs: unknown[]; target?: string; cell?: Cell; dueTurn: number }
 
 export interface Corpse { cardId: string; owner: PlayerId; token: boolean }
 
@@ -104,6 +106,7 @@ export interface PlayerState {
   spells: SpellSlot[];  // max 5 (10.2)
   field: CardInst | null; // field spell cell (2.6, 10.4)
   spellsNegated: number; // own turns left of Vow of Silence on this player
+  energyCapBonus: number; // this turn only (Linking the Flame)
 }
 
 export type Phase = 'setup' | 'main1' | 'battle' | 'main2' | 'over';
@@ -122,6 +125,7 @@ export interface GameState {
   corpses: Record<string, Corpse>; // key "c-r"
   nextTokenId: number;
   later: Later[];
+  flags: Record<string, number>; // duel-wide switches: 'calamity', 'haunt:<uid>', ...
   terrain: Record<string, { make: 'lava' | 'swamp' | 'blocked'; left: number; owner: PlayerId }>;
   winner: PlayerId | null;
   winReason: string | null;
@@ -129,11 +133,12 @@ export interface GameState {
 
 export type Target = { unit: string } | { ancient: PlayerId };
 /** Where an ability or spell is aimed. */
-export interface Aim { unit?: string; cell?: Cell; dir?: Cell; ancient?: boolean }
+export interface Aim { unit?: string; cell?: Cell; dir?: Cell; ancient?: boolean; card?: string }
 
 export type Action =
   | { type: 'bindTraps'; player: PlayerId; cells: Cell[] }
-  | { type: 'summon'; player: PlayerId; card: string; at: Cell; tribute?: string }
+  | { type: 'summon'; player: PlayerId; card: string; at: Cell; tribute?: string; tributes?: string[]; aim?: Aim }
+  | { type: 'useSpell'; player: PlayerId; card: string; ability: string; aim?: Aim }
   | { type: 'setTrap'; player: PlayerId; card: string; slot: number }
   | { type: 'nextPhase'; player: PlayerId }
   | { type: 'act'; player: PlayerId; unit: string; path?: Cell[]; land?: boolean; attack?: Target; ability?: string; aim?: Aim }

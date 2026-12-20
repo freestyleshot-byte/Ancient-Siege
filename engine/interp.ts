@@ -13,7 +13,8 @@ export const effectsOf = (cardId: string): CardEffects => EFFECTS[cardId] ?? { a
 
 /** Card definition for a unit, with a token's own stat line laid over its source card. */
 export function def(u: Unit): CardDef {
-  const c = card(u.cardId);
+  const base = card(u.cardId);
+  const c = u.extraTypes ? { ...base, types: [...(base.types ?? []), ...u.extraTypes] } : base;
   if (!u.tokenOf) return c;
   const t = u.tokenOf;
   return { ...c, name: t.name, cls: 'common', level: 0, atk: t.atk, hp: t.hp, speed: t.speed,
@@ -61,14 +62,31 @@ export function matches(u: Unit, f: Filter | undefined): boolean {
   if (f.minLevel !== undefined && (d.level ?? 0) < f.minLevel) return false;
   if (f.flying !== undefined && !!d.flying !== f.flying) return false;
   if (f.talent !== undefined && u.talent !== f.talent) return false;
+  if (f.notTypes && f.notTypes.some((t) => d.types?.includes(t) || (t === 'Flying' && d.flying))) return false;
+  if (f.onHeldBridge) {
+    const i = [1, 3, 5].indexOf(u.pos.c);
+    if (i < 0 || u.pos.r < 8 || u.pos.r > 11 || !heldBridges.get(u.owner)?.[i]) return false;
+  }
   return true;
 }
+let heldBridges = new Map<PlayerId, boolean[]>();
 
 /** All modifiers acting on a unit: its own passives, its equips, and auras around it. */
 export function modsOn(s: GameState, u: Unit): Mods[] {
   const out: Mods[] = [];
   for (const a of abilitiesOf(u)) if (a.mods && a.kind === 'passive' && !a.on) out.push(a.mods);
   for (const { ability } of equipAbilities(s, u)) if (ability.mods) out.push(ability.mods);
+  heldBridges = new Map([[0, s.players[0].bridges], [1, s.players[1].bridges]]);
+  for (const q of [0, 1] as PlayerId[]) {
+    const ps = s.players[q];
+    const cards = ps.spells.filter((x) => !x.host && !x.faceDown).map((x) => x.card).concat(ps.field ? [ps.field] : []);
+    for (const c of cards) for (const a of effectsOf(c.cardId).abilities) {
+      const fa = a.fieldAura;
+      if (!fa) continue;
+      const side = fa.who === 'all' || (fa.who === 'allies') === (u.owner === q);
+      if (side && matches(u, fa.filter)) out.push(fa.mods);
+    }
+  }
   for (const o of s.units) {
     for (const a of abilitiesOf(o)) {
       if (!a.aura) continue;
@@ -90,9 +108,9 @@ export function modsOn(s: GameState, u: Unit): Mods[] {
 export function amount(s: GameState, a: Amount, ctx: Ctx): number {
   if (typeof a === 'number') return a;
   if ('pct' in a) {
-    const u = a.of === 'self' ? ctx.self : a.of === 'host' ? (ctx.host ?? ctx.self) : ctx.target;
+    const u = a.of === 'self' ? ctx.self : a.of === 'host' ? (ctx.host ?? ctx.self) : a.of === 'victim' ? ctx.victim : ctx.target;
     if (!u) return 0;
-    const v = a.stat === 'atk' ? atkOf(s, u) : a.stat === 'hp' ? u.hp : maxHpOf(s, u);
+    const v = a.stat === 'atk' ? atkOf(s, u) : a.stat === 'hp' ? u.hp : a.stat === 'baseAtk' ? u.atk : a.stat === 'baseHp' ? u.maxHp : maxHpOf(s, u);
     return Math.floor((v * a.pct) / 100);
   }
   const p = ctx.player;
@@ -104,7 +122,11 @@ export function amount(s: GameState, a: Amount, ctx: Ctx): number {
     case 'dragonsAnywhere': n = s.units.filter((x) => def(x).types?.includes('Dragon')).length
       + s.players.reduce((t, ps) => t + ps.graveyard.filter((c) => card(c.cardId).types?.includes('Dragon')).length, 0); break;
     case 'myWarriors': n = s.units.filter((x) => x.owner === p && def(x).types?.includes('Warrior')).length; break;
-    case 'maxEnergy': n = s.players[p].energyCap - 8; break; // printed stats assume a cap of 8 (Svarog)
+    case 'maxEnergy': n = s.players[p].energyCap + s.players[p].energyCapBonus - 8; break;
+    case 'enemiesAroundSelf': n = ctx.self ? s.units.filter((x) => x.owner !== ctx.self!.owner && Math.abs(x.pos.c - ctx.self!.pos.c) <= 1 && Math.abs(x.pos.r - ctx.self!.pos.r) <= 1).length : 0; break;
+    case 'highestPriestLevel': n = Math.max(1, ...s.units.filter((x) => x.owner === p && def(x).types?.includes('Priest')).map((x) => def(x).level ?? 1)); break; // printed stats assume a cap of 8 (Svarog)
+    case 'adjacentBeastInsectAllies': n = ctx.self ? s.units.filter((x) => x.owner === ctx.self!.owner && x.uid !== ctx.self!.uid
+      && adjacent(x.pos, ctx.self!.pos) && (def(x).types ?? []).some((t) => t === 'Beast' || t === 'Insect')).length : 0; break;
   }
   const base = a.base === 'atk' && ctx.self ? atkOf(s, ctx.self) : typeof a.base === 'number' ? a.base : 0;
   const v = base + n * a.each;
@@ -117,7 +139,7 @@ function statMods(s: GameState, u: Unit, stat: 'atk' | 'maxHp' | 'speed'): { add
   const ctx: Ctx = { player: u.owner, self: u };
   for (const m of modsOn(s, u)) {
     const v = m[stat];
-    if (v !== undefined) add += typeof v === 'number' ? v : amount(s, v, ctx);
+    if (v !== undefined) add += typeof v === 'number' ? v : amount(s, v as Amount, ctx);
   }
   for (const st of u.statuses) if (st.k === 'mod' && st.stat === stat) {
     if (st.set !== undefined) set = st.set; else add += st.n ?? 0;
@@ -137,9 +159,11 @@ export function maxHpOf(s: GameState, u: Unit): number {
   return set ?? Math.max(1, u.maxHp + u.bonus.maxHp + add);
 }
 export function speedOf(s: GameState, u: Unit): number {
-  if (hasStatus(u, 'noMove') || hasStatus(u, 'noAct') || hasStatus(u, 'pinned') || hasStatus(u, 'cannotActNext')) return 0;
+  if (['noMove', 'noAct', 'pinned', 'cannotActNext', 'dormant', 'holding', 'slumber', 'underground'].some((k) => hasStatus(u, k))) return 0;
   const { add, set } = statMods(s, u, 'speed');
-  return Math.max(0, set ?? u.speed + u.bonus.speed + add);
+  let v = Math.max(0, set ?? u.speed + u.bonus.speed + add);
+  for (const m of modsOn(s, u)) if (m.speedCap !== undefined) v = Math.min(v, m.speedCap);
+  return v;
 }
 export function hasMod<K extends keyof Mods>(s: GameState, u: Unit, k: K): boolean {
   return modsOn(s, u).some((m) => !!m[k]);
@@ -174,8 +198,12 @@ export function hitUnit(s: GameState, u: Unit, h: Hit, ev: GameEvent[]): number 
     if (r.fromAttr && (!h.src || def(h.src).attribute !== r.fromAttr)) continue;
     dmg = Math.floor((dmg * (100 - r.pct)) / 100);
   }
-  if (s.players.some((p) => p.spells.some((x) => x.card.cardId === 'mark-of-calamity'))) dmg *= 2;
+  if (s.flags.calamity) dmg *= 2;                                    // Mark of Calamity
   u.hp -= dmg;
+  if (dmg > 0) u.statuses = u.statuses.filter((x) => x.k !== 'dormant'); // Stone Guardian wakes
+  if (dmg > 0 && h.src && getUnit(s, h.src.uid) && (hasStatus(h.src, 'bloodDrunk') || modsOn(s, h.src).some((m) => m.lifesteal))) {
+    h.src.hp = Math.min(maxHpOf(s, h.src), h.src.hp + dmg);
+  }
   ev.push({ t: 'damage', unit: u.uid, amount: dmg, hp: u.hp });
   if (dmg > 0) fire(s, 'damaged', u, { player: u.owner, self: u, attacker: h.src }, ev);
   // Core Crystal: Crystal monsters cannot drop below 1 HP while it stands (approximation of "below 0")
@@ -219,10 +247,41 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
     const judged = s.players[u.owner].spells.some((x) => x.card.cardId === 'hells-judgement' && x.host === u.uid);
     if (!judged) { s.players[other(u.owner)].talent += 1; ev.push({ t: 'talentLost', from: u.owner }); }
   }
+  // released holders (Bonewheels) once what they pinned is gone
+  for (const o of s.units) o.statuses = o.statuses.filter((st) => !(st.k === 'holding' && st.src === u.uid));
+  // Chaos Witch Lamia, Spider Queen: a monster killed next to her becomes her Infested Spider
+  const lamia = s.units.find((x) => def(x).id === 'chaos-witch-lamia' && !x.tokenOf && adjacent(x.pos, u.pos));
+  if (lamia && !opts.tribute) {
+    delete s.corpses[key(u.pos)];
+    placeUnit(s, null, lamia.owner, u.pos, ev, { name: 'Infested Spider', atk: 500, hp: 500, speed: 4, types: ['Insect'] }, 'chaos-witch-lamia');
+  }
+  // Necromancer, Call of the Haunted (C3)
+  if (!u.token && !opts.banish && (d.level ?? 0) <= 3 && d.types?.includes('Undead') && d.types?.includes('Warrior') && !s.flags[`haunt:${u.uid}`]
+    && s.units.some((x) => x.owner === u.owner && def(x).id === 'necromancer' && !x.tokenOf)) {
+    s.flags[`haunt:${u.uid}`] = 1;
+    s.later.push({ when: 'nextOwnTurnStart', owner: u.owner, src: u.uid, cardId: u.cardId, dueTurn: s.players[u.owner].turnsTaken + 1,
+      verbs: [{ v: 'summon', what: { card: { uid: u.uid }, from: ['graveyard'] }, where: 'summonRow', count: 1 }] });
+  }
+  // The Pursuer returns 2 turns later while its quarry lives
+  if (d.id === 'the-pursuer' && !u.tokenOf && u.statuses.some((x) => x.k === 'quarry')) {
+    const q = u.statuses.find((x) => x.k === 'quarry')!;
+    s.later.push({ when: 'nextOwnTurnStart', owner: u.owner, src: u.uid, cardId: u.cardId, dueTurn: s.players[u.owner].turnsTaken + 2, target: q.src,
+      verbs: [{ v: 'if', cond: { targetAlive: true }, do: [{ v: 'summon', what: { card: { uid: u.uid }, from: ['graveyard'] }, where: 'summonRow', count: 1 }] }] });
+  }
+  // Mimic killed in battle: the opponent takes a random card from your Graveyard
+  if (u.tokenOf?.name === 'Mimic' && killer && s.players[u.owner].graveyard.length) {
+    const gy = s.players[u.owner].graveyard;
+    const [c] = gy.splice(Math.floor(rand(s) * gy.length), 1);
+    s.players[killer.owner].hand.push({ ...c, owner: killer.owner });
+  }
+  // Core Crystal destroyed: every Crystal monster of its owner is stunned for 2 turns
+  if (u.tokenOf?.name === 'Core Crystal') {
+    for (const x of s.units) if (x.owner === u.owner && def(x).name.includes('Crystal')) x.statuses.push({ k: 'noAct', left: 2, owner: u.owner });
+  }
   const ctx: Ctx = { player: u.owner, self: u, killer, cell: u.pos };
   fire(s, 'destroyed', u, ctx, ev);
   for (const a of s.units.filter((x) => x.owner === u.owner)) fire(s, 'allyDestroyed', a, { player: a.owner, self: a, victim: u }, ev);
-  for (const ps of s.players) for (const sp of ps.spells) {
+  for (const ps of s.players) for (const sp of ps.spells.concat(ps.field ? [{ card: ps.field, castTurn: 0 }] : [])) {
     for (const ab of effectsOf(sp.card.cardId).abilities) {
       if (ab.on === 'allyDestroyed' && sp.card.owner === u.owner) runAbility(s, ab, { player: sp.card.owner, victim: u, srcCard: sp.card.uid }, ev, sp.card.uid);
     }
@@ -272,6 +331,15 @@ export function select(s: GameState, sel: Sel, ctx: Ctx): Unit[] {
   if (sel === 'host') return one(ctx.host);
   const side = (who: string, u: Unit) => who === 'all' || (who === 'allies') === (u.owner === ctx.player);
   if ('field' in sel) return s.units.filter((u) => side(sel.field, u) && matches(u, sel.filter));
+  if ('pathToTarget' in sel) {
+    const a = ctx.self?.pos, t = ctx.target;
+    if (!a || !t || !getUnit(s, t.uid)) return [];
+    const out = s.units.filter((u) => u.uid !== ctx.self!.uid && side(sel.who, u)
+      && u.pos.c >= Math.min(a.c, t.pos.c) && u.pos.c <= Math.max(a.c, t.pos.c)
+      && u.pos.r >= Math.min(a.r, t.pos.r) && u.pos.r <= Math.max(a.r, t.pos.r)
+      && (u.pos.c === a.c || u.pos.r === t.pos.r || u.pos.r === a.r || u.pos.c === t.pos.c));
+    return out;
+  }
   if ('line' in sel) {
     const from = ctx.self?.pos;
     const d = ctx.dir;
@@ -315,6 +383,7 @@ function cardPred(f: import('./effects').CardFilter | string | undefined) {
     if (typeof f === 'string') return c.cardId === f;
     const d = card(c.cardId);
     if (f.id && c.cardId !== f.id) return false;
+    if (f.uid && c.uid !== f.uid) return false;
     if (f.kind && d.kind !== f.kind && !(f.kind === 'spell' && d.kind === 'trap' && false)) return false;
     if (f.nameHas && !d.name.includes(f.nameHas)) return false;
     if (f.textHas && !d.text.includes(f.textHas)) return false;
@@ -352,7 +421,10 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
     case 'deal': {
       const n = amount(s, v.amount, ctx);
       const tags: Tag[] = v.tags ?? ['effect'];
-      for (const u of select(s, v.to, ctx)) hitUnit(s, u, { amount: n, tags, by: p, src: ctx.self }, ev);
+      for (const u of select(s, v.to, ctx)) {
+        hitUnit(s, u, { amount: n, tags, by: p, src: ctx.self }, ev);
+        if (v.onKill && !getUnit(s, u.uid)) runVerbs(s, v.onKill, { ...ctx, victim: u }, ev, srcId);
+      }
       break;
     }
     case 'heal':
@@ -393,6 +465,7 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
         const src = v.from === 'self' ? (ctx.host ?? ctx.self)?.pos ?? ctx.cell : v.from === 'attacker' ? ctx.attacker?.pos : ctx.victim?.pos;
         if (!src) continue;
         const to = { c: u.pos.c + Math.sign(u.pos.c - src.c), r: u.pos.r + Math.sign(u.pos.r - src.r) };
+        if (u.owner !== p && hasMod(s, u, 'noForcedMove')) continue;
         if (onPlayfield(to) && !unitAt(s, to) && (!isLava(to) || u.airborne || def(u).firewalker)) {
           u.pos = to; ev.push({ t: 'knockBack', unit: u.uid, to });
         }
@@ -417,6 +490,11 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
         else if (v.where === 'adjacent' && at) cell = freeAdjacent(s, at)[0];
         else if (v.where === 'summonRow') for (let c = 1; c <= 5 && !cell; c++) { const x = { c, r: summonRow(p) }; if (!unitAt(s, x)) cell = x; }
         else if (v.where === 'chosen') cell = ctx.cell;
+        else if (v.where === 'corpsesBlast5' && ctx.self) {
+          const me = ctx.self.pos;
+          const k = Object.keys(s.corpses).find((kk) => { const [c, r] = kk.split('-').map(Number); return Math.abs(c - me.c) <= 2 && Math.abs(r - me.r) <= 2 && !unitAt(s, { c, r }); });
+          if (k) { const [c, r] = k.split('-').map(Number); cell = { c, r }; delete s.corpses[k]; }
+        }
         if (!cell) break;
         const w = v.what;
         if ('token' in w) {
@@ -492,12 +570,34 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       break;
     case 'reveal':
       break; // trap reveals are computed by the view (Candle Bearer, Skull Lantern)
-    case 'tribute':
-      break; // tributes are chosen by the action that pays them
+    case 'tribute': {
+      const t = ctx.target;
+      if (t && t.owner === p && t.uid !== ctx.self?.uid && matches(t, v.what)) destroyUnit(s, t, null, ev, undefined, { tribute: true });
+      break;
+    }
+    case 'flag':
+      s.flags[v.set] = 1;
+      break;
+    case 'destroyCards': {
+      const opp = s.players[other(p)];
+      for (let i = 0; i < v.count; i++) {
+        const sp = opp.spells.filter((x) => !x.faceDown).pop() ?? opp.spells.pop();
+        if (sp) {
+          opp.spells = opp.spells.filter((x) => x !== sp);
+          opp.graveyard.push(sp.card);
+          ev.push({ t: 'cardDestroyed', cardId: sp.card.cardId });
+          if (sp.card.cardId === 'ring-of-favor-and-protection' && sp.host) { const h = getUnit(s, sp.host); if (h) destroyUnit(s, h, p, ev); }
+          continue;
+        }
+        const tr = opp.traps.find((x) => x.card);
+        if (tr) { opp.graveyard.push(tr.card!); ev.push({ t: 'cardDestroyed', cardId: tr.card!.cardId }); tr.card = null; }
+      }
+      break;
+    }
     case 'later': {
       const ps = s.players[p];
       s.later.push({ when: v.when, owner: p, src: srcId, cardId: ctx.self?.cardId ?? '', verbs: v.do, target: ctx.target?.uid, cell: ctx.cell,
-        dueTurn: v.when === 'nextOwnEndPhase' || v.when === 'nextOwnTurnStart' ? ps.turnsTaken + 1 : s.turn + 1 });
+        dueTurn: v.when === 'nextOwnEndPhase' || v.when === 'nextOwnTurnStart' ? ps.turnsTaken + 1 : v.when === 'thisEndPhase' ? ps.turnsTaken : s.turn + 1 });
       break;
     }
     case 'chance':
@@ -510,6 +610,8 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       else if ('control' in c) ok = s.units.some((u) => u.owner === p && matches(u, c.control));
       else if ('myAncientLower' in c) ok = s.players[p].ancientHp < s.players[other(p)].ancientHp;
       else if ('targetIs' in c) ok = !!ctx.target && matchesDead(ctx.target, c.targetIs);
+      else if ('targetAlive' in c) ok = !!ctx.target && !!getUnit(s, ctx.target.uid);
+      else if ('victimIs' in c) ok = !!ctx.victim && matchesDead(ctx.victim, c.victimIs);
       else if ('coin' in c) ok = rand(s) < 0.5;
       runVerbs(s, ok ? v.do : v.else ?? [], ctx, ev, srcId);
       break;
@@ -549,11 +651,11 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
   }
   // delayed effects due now
   const due = s.later.filter((l) => (l.when === 'opponentEndPhase' && l.owner !== p && s.turn >= l.dueTurn)
-    || (l.when === 'nextOwnEndPhase' && l.owner === p && s.players[p].turnsTaken >= l.dueTurn));
+    || ((l.when === 'nextOwnEndPhase' || l.when === 'thisEndPhase') && l.owner === p && s.players[p].turnsTaken >= l.dueTurn));
   s.later = s.later.filter((l) => !due.includes(l));
   for (const l of due) {
     const self = getUnit(s, l.src);
-    runVerbs(s, l.verbs as Verb[], { player: l.owner, self, target: l.target ? getUnit(s, l.target) : undefined, cell: l.cell }, ev, l.src);
+    runVerbs(s, l.verbs as Verb[], { player: l.owner, self, target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined, cell: l.cell }, ev, l.src);
   }
   for (const u of s.units) { const m = maxHpOf(s, u); if (u.hp > m) u.hp = m; }
   for (const [k, t] of Object.entries(s.terrain)) if (t.owner === p && t.left < 99 && --t.left <= 0) delete s.terrain[k];
@@ -563,6 +665,7 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
   for (const sp of expired) ps.graveyard.push(sp.card);
   ps.spells = ps.spells.filter((sp) => !expired.includes(sp));
   if (ps.spellsNegated > 0) ps.spellsNegated -= 1;
+  ps.energyCapBonus = 0;
 }
 
 /** Normal and quick spells leave their cell at the end of the turn they were cast (10.2). */
@@ -599,15 +702,16 @@ export function startTurnUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
     fire(s, 'ownTurnStart', u, { player: p, self: u }, ev);
   }
   const ps = s.players[p];
+  for (const u of [...s.units]) if (u.owner === p && u.tokenOf?.name === 'Core Crystal' && u.turnsOnField > 5) destroyUnit(s, u, null, ev);
   for (const sp of ps.spells) for (const ab of effectsOf(sp.card.cardId).abilities) {
-    if (ab.on === 'ownTurnStart' && !sp.host) runAbility(s, ab, { player: p, cell: undefined }, ev, sp.card.uid);
+    if (ab.on === 'ownTurnStart' && !sp.host) runAbility(s, ab, { player: p, cell: sp.cell }, ev, sp.card.uid);
   }
   // Corruption, Sustain: pay 5% Ancient HP (a cost, not damage) or lose the card
   const corr = ps.spells.find((x) => x.card.cardId === 'corruption' && x.castTurn < s.turn);
   if (corr) ps.ancientHp -= 1000;
   const due = s.later.filter((l) => l.when === 'nextOwnTurnStart' && l.owner === p && ps.turnsTaken >= l.dueTurn);
   s.later = s.later.filter((l) => !due.includes(l));
-  for (const l of due) runVerbs(s, l.verbs as Verb[], { player: p, self: getUnit(s, l.src) }, ev, l.src);
+  for (const l of due) runVerbs(s, l.verbs as Verb[], { player: p, self: getUnit(s, l.src), target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined }, ev, l.src);
 }
 
 export { ancientCell, manhattan };
