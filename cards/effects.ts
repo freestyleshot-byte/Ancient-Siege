@@ -257,9 +257,9 @@ export const EFFECTS: Record<string, CardEffects> = {
     { name: 'Crystal Soul Spear', kind: 'active', charges: 1, target: 'enemyUnit', range: 5, do: [
       { v: 'deal', to: 'target', amount: { pct: 100, of: 'host', stat: 'atk' }, tags: ['ranged', 'magic', 'crystal'] }], mods: { atk: 1000 } }] },
   'hells-judgement': { spell: {}, abilities: [{ handled: true, name: "Hell's Judgement", kind: 'passive', notes: 'on a Hero with Talent: if destroyed this duel, its Talent returns to you' }] },
-  'great-heal': { spell: { equipTo: priest, charges: 5 }, abilities: [{ handled: true, name: 'Great Heal', kind: 'active', perTurn: 1, target: 'anyUnit', do: [
-    { v: 'heal', to: 'target', amount: { pct: 50, of: 'host', stat: 'maxHp' } }], notes: 'does not use the Priest action' }] },
-  'wrath-of-the-gods': { spell: { equipTo: priest, charges: 1 }, abilities: [{ name: 'Wrath of the Gods', kind: 'active', target: 'none', do: [
+  'great-heal': { spell: { equipTo: priest, charges: 5 }, abilities: [{ handled: true, name: 'Great Heal', kind: 'anytime', perTurn: 1, target: 'anyUnit', do: [
+    { v: 'heal', to: 'target', amount: { pct: 50, of: 'host', stat: 'maxHp' } }], notes: 'an equip effect, not an Active: does not use the Priest\'s Battle Phase action' }] },
+  'wrath-of-the-gods': { spell: { equipTo: priest, charges: 1 }, abilities: [{ name: 'Wrath of the Gods', kind: 'anytime', target: 'none', do: [
     { v: 'deal', to: { area: 'blast3', of: 'host', who: 'enemies' }, amount: { pct: 100, of: 'host', stat: 'hp' } },
     { v: 'knockBack', to: { area: 'blast3', of: 'host', who: 'enemies', filter: { cls: ['common', 'elite', 'hero'] } }, from: 'self' }] }] },
   'bountiful-sunlight': { spell: { duration: 3 }, abilities: [{ name: 'Bountiful Sunlight', kind: 'passive', on: 'ownTurnStart', do: [

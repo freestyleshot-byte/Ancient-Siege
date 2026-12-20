@@ -69,3 +69,9 @@ Archetype decks (`sim/archetypes.ts`) against random decks on the greedy bot, 10
 **Open:** the archetype-aware bot is not yet better than positional at piloting these decks, and the Priest
 deck loses badly under both. Next: check whether the bots actually use Great Heal / Wrath charges and
 Talent well, and whether the Priest deck itself is weak.
+
+## Round 4 (Priest diagnosis)
+- Bug fixed: Great Heal and Wrath of the Gods used up the Priest's battle action. They are now free equip uses (A17).
+- archcheck, 100 duels each vs random decks on greedy: demons 75% (archetype) / 73% (positional); priests 32% / 30% (was 26% / 29%); undead 72% / 74%.
+- Both bots lose with the Priest deck at the same rate, so the weakness looks like the deck or the cards, not the pilot. Carried to step 2 pass A.
+- The archetype bot is no better than positional on its own decks. Its extra plan terms are kept, but further tuning moves to step 2, where 500-duel samples can show small gains.

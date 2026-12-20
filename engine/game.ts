@@ -490,7 +490,7 @@ function hauntCandidates(s: GameState, p: PlayerId) {
 export function findAbility(s: GameState, u: Unit, name: string): { ab: Ability; spellUid?: string } | null {
   const own = abilitiesOf(u).find((a) => a.name === name && (a.kind === 'active' || a.kind === 'anytime'));
   if (own) return { ab: own };
-  const eq_ = equipAbilities(s, u).find((x) => x.ability.name === name && x.ability.kind === 'active');
+  const eq_ = equipAbilities(s, u).find((x) => x.ability.name === name && (x.ability.kind === 'active' || x.ability.kind === 'anytime'));
   return eq_ ? { ab: eq_.ability, spellUid: eq_.spellUid } : null;
 }
 

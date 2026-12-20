@@ -85,8 +85,10 @@ export function legalActions(s: GameState): Action[] {
   }
   for (const u of s.units) {
     if (u.owner !== p) continue;
-    for (const a of abilitiesOf(u)) if (a.kind === 'anytime') for (const aim of [undefined]) {
-      if (!abilityBlock(s, u, a.name, aim, 'anytime')) out.push({ type: 'use', player: p, unit: u.uid, ability: a.name, aim });
+    const anytime = [...abilitiesOf(u), ...equipAbilities(s, u).map((x) => x.ability)].filter((a) => a.kind === 'anytime');
+    for (const a of anytime) {
+      const candidates = a.target === 'anyUnit' || a.target === 'allyUnit' || a.target === 'enemyUnit' ? aims(s, p).filter((x) => x?.unit) : [undefined];
+      for (const aim of candidates) if (!abilityBlock(s, u, a.name, aim, 'anytime')) out.push({ type: 'use', player: p, unit: u.uid, ability: a.name, aim });
     }
   }
   if (ps.talent > 0) {
