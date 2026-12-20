@@ -1,0 +1,82 @@
+// Enumerates legal actions for the active player. Used by bots and the headless harness.
+import { isLava, onOwnHalf } from './board';
+import { card } from './cards';
+import { canAttack, getUnit, reachable, summonBlock, summonCells } from './game';
+import type { Action, Cell, GameState, PlayerId, Target } from './types';
+
+export function attackTargets(s: GameState, uid: string, from: Cell): Target[] {
+  const u = getUnit(s, uid)!;
+  const out: Target[] = [];
+  const opp: PlayerId = u.owner === 0 ? 1 : 0;
+  if (canAttack(s, u, from, { ancient: opp })) out.push({ ancient: opp });
+  for (const e of s.units) if (e.owner !== u.owner && canAttack(s, u, from, { unit: e.uid })) out.push({ unit: e.uid });
+  return out;
+}
+
+/** Every legal 'act' for one unit: each reachable cell (or staying), land or not, each target or none. */
+export function unitActions(s: GameState, uid: string): Action[] {
+  const u = getUnit(s, uid)!;
+  const flying = !!card(u.cardId).flying;
+  const out: Action[] = [];
+  const options: { path: Cell[]; end: Cell }[] = [{ path: [], end: u.pos }];
+  for (const path of reachable(s, u).values()) options.push({ path, end: path[path.length - 1] });
+  for (const { path, end } of options) {
+    const lands = flying ? [false, true] : [false];
+    for (const land of lands) {
+      if (land && !path.length && !u.airborne) continue; // already landed and not moving: same as land:false
+      // Attack legality depends on airborne state after the move.
+      const probe = { ...u, pos: end, airborne: flying ? (path.length ? !land : u.airborne && !land) : false };
+      const tmp = { ...s, units: s.units.map((x) => (x.uid === uid ? probe : x)) };
+      if (land && isLava(end) && !card(u.cardId).firewalker) continue; // cannot land on lava (8.7)
+      out.push({ type: 'act', player: u.owner, unit: uid, path, land });
+      for (const t of attackTargets(tmp, uid, end)) out.push({ type: 'act', player: u.owner, unit: uid, path, land, attack: t });
+    }
+  }
+  return out;
+}
+
+export function legalActions(s: GameState): Action[] {
+  if (s.phase === 'over') return [];
+  const p = s.active;
+  if (s.phase === 'setup') return [];
+  const ps = s.players[p];
+  const out: Action[] = [];
+  if (s.phase === 'main1' || s.phase === 'main2') {
+    const cells = summonCells(s, p);
+    const seen = new Set<string>();
+    for (const ci of ps.hand) {
+      const def = card(ci.cardId);
+      if (seen.has(ci.cardId)) continue; // identical copies give identical actions
+      seen.add(ci.cardId);
+      if (def.kind === 'monster' && !summonBlock(s, p, ci.cardId)) {
+        for (const at of cells) out.push({ type: 'summon', player: p, card: ci.uid, at });
+      }
+      if (def.kind === 'trap') {
+        ps.traps.forEach((t, slot) => { if (!t.card) out.push({ type: 'setTrap', player: p, card: ci.uid, slot }); });
+      }
+    }
+  }
+  if (s.phase === 'battle') {
+    for (const u of s.units) if (u.owner === p && !u.acted && !u.summonedInMain2) out.push(...unitActions(s, u.uid));
+  }
+  if (ps.talent > 0) {
+    for (const u of s.units) {
+      if (u.owner === p && !u.talent && card(u.cardId).cls === 'hero') out.push({ type: 'spendTalent', player: p, unit: u.uid });
+    }
+  }
+  if (s.phase !== 'main2') out.push({ type: 'nextPhase', player: p });
+  out.push({ type: 'endTurn', player: p });
+  return out;
+}
+
+/** A default trap binding: three cells spread across your own half. */
+export function defaultTrapCells(p: PlayerId, pick: (n: number) => number): Cell[] {
+  const pool: Cell[] = [];
+  for (let c = 1; c <= 5; c++) for (let r = 4; r <= 15; r++) if (onOwnHalf(p, { c, r })) pool.push({ c, r });
+  const out: Cell[] = [];
+  while (out.length < 3) {
+    const x = pool.splice(pick(pool.length), 1)[0];
+    out.push(x);
+  }
+  return out;
+}
