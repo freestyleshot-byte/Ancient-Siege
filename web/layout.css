@@ -28,7 +28,8 @@ button:disabled { opacity: .4; }
 .unit.mine { --ring: var(--unit-mine); } .unit.enemy { --ring: var(--unit-enemy); }
 @keyframes pulse { 50% { filter: brightness(1.25); } }
 @media (prefers-reduced-motion: reduce) { .unit { animation: none !important; } }
-.unit .ic { position: absolute; top: 1px; right: 2px; font-size: 8px; color: var(--text-dim); }
+.unit .ic { position: absolute; top: 1px; right: 1px; display: flex; gap: 1px; font-size: 8px; color: var(--text-dim); }
+.unit .ic img { width: 11px; height: 11px; image-rendering: pixelated; }
 .unit.sel { outline: 2px solid var(--hl-select); outline-offset: -2px; }
 .unit.done { opacity: .55; }
 .unit .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; padding: 0 2px; }

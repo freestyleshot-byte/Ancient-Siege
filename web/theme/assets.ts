@@ -1,5 +1,9 @@
 // IMAGE SLOTS. Each slot is one picture the UI can show. `src` is null until the Gemini art is in;
 // the UI then falls back to plain shapes and text. Sizes are the pixel size to deliver (2x for phones).
+import iconFlying from './img/icon-flying.png';
+import iconMelee from './img/icon-melee.png';
+import iconRanged from './img/icon-ranged.png';
+
 export interface Slot { src: string | null; size: string; use: string }
 
 export const ASSETS: Record<string, Slot> = {
@@ -24,7 +28,9 @@ export const ASSETS: Record<string, Slot> = {
   'icon/speed':     { src: null, size: '96x96', use: 'Speed stat icon' },
   'icon/energy':    { src: null, size: '96x96', use: 'Energy icon' },
   'icon/trap':      { src: null, size: '96x96', use: 'Armed trap marker' },
-  'icon/flying':    { src: null, size: '96x96', use: 'Airborne marker' },
+  'icon/flying':    { src: iconFlying, size: '96x96', use: 'Airborne marker (Gemini, 2026-12-20)' },
+  'icon/melee':     { src: iconMelee, size: '96x96', use: 'Melee attacker marker (Gemini, 2026-12-20)' },
+  'icon/ranged':    { src: iconRanged, size: '96x96', use: 'Ranged attacker marker (Gemini, 2026-12-20)' },
   // Per-card art: 'art/<card-id>' 512x512, one per card in cards/cards.json. Added as Gemini delivers them.
 };
 

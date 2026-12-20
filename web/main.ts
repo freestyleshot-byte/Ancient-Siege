@@ -208,7 +208,7 @@ function render() {
       const selected = ui.sel?.kind === 'unit' && ui.sel.id === u.uid;
       const d = card(u.cardId);
       el.append(h('div', { class: `unit ${d.cls} ${u.owner === ME ? 'mine' : 'enemy'}${selected ? ' sel' : ''}${u.acted && u.owner === ME ? ' done' : ''}`, style: bgImg('art/' + u.cardId) },
-        h('span', { class: 'ic' }, (u.airborne ? 'fly ' : '') + (d.attack === 'ranged' ? 'rng' : d.attack === 'melee' ? 'mel' : '')),
+        h('span', { class: 'ic' }, ...[u.airborne && 'icon/flying', d.attack === 'ranged' ? 'icon/ranged' : d.attack === 'melee' ? 'icon/melee' : null].filter((k): k is string => !!k).map((k) => (asset(k) ? h('img', { src: asset(k), alt: k.slice(5) }) : k.slice(5, 8)))),
         h('span', { class: 'nm' }, u.tokenOf?.name ?? nm(u.cardId)), h('span', { class: 'st' }, `${u.atk}/${u.hp}`)));
     }
     for (const p of [0, 1] as PlayerId[]) if (eq(ancientCell(p), cell)) {
