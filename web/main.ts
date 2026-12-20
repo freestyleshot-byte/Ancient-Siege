@@ -9,6 +9,7 @@ import type { Action, Aim, Cell, GameEvent, GameState, PlayerId, Target, Unit } 
 import { BOTS } from '../sim/bots';
 import { SEARCH_BOTS } from '../sim/search';
 import { ARCHETYPE_DECKS } from '../sim/archetypes';
+import { STARTERS } from '../cards/starters';
 import { randomDeck } from '../sim/decks';
 import type { Bot } from '../sim/duel';
 import { asset } from './theme/assets';
@@ -20,6 +21,7 @@ const BOT_CHOICES: Record<string, { label: string; bot: Bot }> = {
   hard: { label: 'Hard (archetype)', bot: SEARCH_BOTS.archetype },
 };
 const DECKS: Record<string, () => string[]> = {
+  ...Object.fromEntries(Object.entries(STARTERS).map(([k, d]) => [k, () => d.cards])),
   ...Object.fromEntries(Object.entries(ARCHETYPE_DECKS).map(([k, d]) => [k, () => d])),
   random: () => randomDeck(Date.now() >>> 0),
 };
@@ -28,7 +30,7 @@ type Sel = { kind: 'hand' | 'unit' | 'trap'; id: string } | null;
 const ui = {
   screen: 'menu' as 'menu' | 'duel',
   mode: 'pve' as 'pve' | 'pvp', ws: null as WebSocket | null, code: '', joinCode: '', deadline: null as number | null, status: '',
-  deck: 'demons', aiDeck: 'random', level: 'normal',
+  deck: 'vanguard', aiDeck: 'legion', level: 'normal',
   s: null as GameState | null,
   sel: null as Sel, picks: [] as Cell[], info: '' as string,
   setup: [] as Cell[], log: [] as string[], busy: false, err: '',
@@ -277,7 +279,7 @@ const phaseName = (p: string) => ({ main1: 'Main 1', battle: 'Battle', main2: 'M
 function renderMenu() {
   const pick = (title: string, opts: Record<string, string>, cur: string, set: (k: string) => void) =>
     h('div', {}, h('div', {}, title), h('div', { class: 'row' }, ...Object.entries(opts).map(([k, l]) => h('button', { class: k === cur ? 'on' : '', onclick: () => { set(k); render(); } }, l))));
-  const deckNames = Object.fromEntries(Object.keys(DECKS).map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
+  const deckNames = Object.fromEntries(Object.keys(DECKS).map((k) => [k, STARTERS[k]?.name ?? k[0].toUpperCase() + k.slice(1)]));
   app.append(h('div', { class: 'menu', style: bgImg('bg/menu') },
     h('h1', {}, 'Ancient Siege'),
     pick('Your deck', deckNames, ui.deck, (k) => (ui.deck = k)),

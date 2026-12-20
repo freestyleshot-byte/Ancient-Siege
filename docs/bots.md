@@ -75,3 +75,10 @@ Talent well, and whether the Priest deck itself is weak.
 - archcheck, 100 duels each vs random decks on greedy: demons 75% (archetype) / 73% (positional); priests 32% / 30% (was 26% / 29%); undead 72% / 74%.
 - Both bots lose with the Priest deck at the same rate, so the weakness looks like the deck or the cards, not the pilot. Carried to step 2 pass A.
 - The archetype bot is no better than positional on its own decks. Its extra plan terms are kept, but further tuning moves to step 2, where 500-duel samples can show small gains.
+
+## Starting decks (1f, provisional)
+cards/starters.ts: Holy Vanguard, Grave Legion, Dragonfire. Legal, 2 Boss / 3 Elite / 3 Hero / 3 Trap each.
+sim/startcheck.ts, positional bot, 100 duels per pairing (50 per seat), 3 tuning rounds:
+- Round 1: Vanguard 22.0%, Legion 80.5%, Dragonfire 47.5%
+- Round 3 (current): Vanguard 42.5%, Legion 62.0%, Dragonfire 45.5%. Avg 42 turns, deck-outs 26/300.
+Target 45-55% not met yet: Undead keeps winning across every test so far. Carried to step 2.
