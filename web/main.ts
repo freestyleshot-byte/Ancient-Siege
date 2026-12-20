@@ -206,8 +206,10 @@ function render() {
     const u = unitAt(s, cell);
     if (u) {
       const selected = ui.sel?.kind === 'unit' && ui.sel.id === u.uid;
-      el.append(h('div', { class: `unit ${u.owner === ME ? 'mine' : 'enemy'}${selected ? ' sel' : ''}${u.acted && u.owner === ME ? ' done' : ''}`, style: bgImg('art/' + u.cardId) },
-        h('span', { class: 'nm' }, (u.airborne ? '✈ ' : '') + (u.tokenOf?.name ?? nm(u.cardId))), h('span', { class: 'st' }, `${u.atk}/${u.hp}`)));
+      const d = card(u.cardId);
+      el.append(h('div', { class: `unit ${d.cls} ${u.owner === ME ? 'mine' : 'enemy'}${selected ? ' sel' : ''}${u.acted && u.owner === ME ? ' done' : ''}`, style: bgImg('art/' + u.cardId) },
+        h('span', { class: 'ic' }, (u.airborne ? 'fly ' : '') + (d.attack === 'ranged' ? 'rng' : d.attack === 'melee' ? 'mel' : '')),
+        h('span', { class: 'nm' }, u.tokenOf?.name ?? nm(u.cardId)), h('span', { class: 'st' }, `${u.atk}/${u.hp}`)));
     }
     for (const p of [0, 1] as PlayerId[]) if (eq(ancientCell(p), cell)) {
       el.append(h('div', { class: `unit ancient ${p === ME ? 'mine' : 'enemy'}`, style: bgImg(s.players[p].ancient === 'holy-ancient' ? 'ancient/holy' : 'ancient/dark') },
