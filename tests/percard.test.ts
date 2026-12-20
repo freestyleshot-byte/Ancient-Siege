@@ -27,7 +27,7 @@ function deckAround(id: string, seed: number): string[] {
     if (deck.length >= 40) break;
     const n = deck.filter((x) => x === f).length;
     const cf = CARDS.find((x) => x.id === f)!;
-    if (n < LIMIT[cf.cls] && (cf.cls !== 'boss' || deck.filter((x) => CARDS.find((y) => y.id === x)!.cls === 'boss').length < 5)) deck.push(f);
+    if (n < LIMIT[cf.cls] && (cf.cls !== 'boss' || deck.filter((x) => CARDS.find((y) => y.id === x)!.cls === 'boss').length < 3)) deck.push(f);
   }
   return deck;
 }

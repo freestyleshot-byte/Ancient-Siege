@@ -280,7 +280,8 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
   const lamia = s.units.find((x) => def(x).id === 'chaos-witch-lamia' && !x.tokenOf && adjacent(x.pos, u.pos));
   if (lamia && !opts.tribute) {
     delete s.corpses[key(u.pos)];
-    placeUnit(s, null, lamia.owner, u.pos, ev, { name: 'Infested Spider', atk: 500, hp: 500, speed: 4, types: ['Insect'] }, 'chaos-witch-lamia');
+    const spider = placeUnit(s, null, lamia.owner, u.pos, ev, { name: 'Infested Spider', atk: 500, hp: 500, speed: 4, types: ['Insect'] }, 'chaos-witch-lamia');
+    if (spider) spider.acted = true; // a spider born mid-battle waits a turn (otherwise spider deaths chain forever)
   }
   // Necromancer, Call of the Haunted (C3)
   if (!u.token && !opts.banish && (d.level ?? 0) <= 3 && d.types?.includes('Undead') && d.types?.includes('Warrior') && !s.flags[`haunt:${u.uid}`]

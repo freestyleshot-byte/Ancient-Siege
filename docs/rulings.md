@@ -58,3 +58,4 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - The Great Swamp and Lamia's swamp cells: the Infection after 2 turns in swamp. The -1 Speed works.
 - A17 Equip-granted abilities (Great Heal, Wrath of the Gods) are used "anytime" in Battle Phase and do not spend the wearer's battle action.
 - RULE CHANGE 3.3 (Minh, 2026-12-20): a deck may hold at most 3 Boss monsters (was 5). Archetype decks Warrior and Goodstuff trimmed to 3 Bosses.
+- A18 An Infested Spider created by Chaos Witch Lamia cannot act on the turn it appears (fixes an endless spider loop found after the Boss cap).

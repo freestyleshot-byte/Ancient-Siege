@@ -14,7 +14,7 @@ export function randomDeck(seed: number, kinds: string[] = ['monster', 'trap']):
     const c = pool[randInt(h, pool.length)];
     const n = counts.get(c.id) ?? 0;
     if (n >= LIMIT[c.cls]) continue;
-    if (c.cls === 'boss' && bosses >= 5) continue;
+    if (c.cls === 'boss' && bosses >= 3) continue; // rule 3.3 (3 since 2026-12-20)
     if (c.kind === 'trap' && deck.filter((id) => id.length && pool.find((x) => x.id === id)?.kind === 'trap').length >= 6) continue;
     counts.set(c.id, n + 1);
     if (c.cls === 'boss') bosses++;

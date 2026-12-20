@@ -18,7 +18,7 @@ const pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
 
 function repair(d: string[]): string[] {
   const out: string[] = []; const n = new Map<string, number>(); let bosses = 0;
-  const ok = (id: string) => (n.get(id) ?? 0) < LIMIT[card(id).cls] && (card(id).cls !== 'boss' || bosses < 5 || n.has(id));
+  const ok = (id: string) => (n.get(id) ?? 0) < LIMIT[card(id).cls] && (card(id).cls !== 'boss' || bosses < 3 || n.has(id));
   const add = (id: string) => { out.push(id); n.set(id, (n.get(id) ?? 0) + 1); if (card(id).cls === 'boss' && n.get(id) === 1) bosses++; };
   for (const id of d) if (out.length < 40 && ok(id)) add(id);
   while (out.length < 40) { const id = pick(POOL); if (ok(id)) add(id); }
