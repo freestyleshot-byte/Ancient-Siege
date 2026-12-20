@@ -41,6 +41,10 @@ const h = (tag: string, attrs: Record<string, any> = {}, ...kids: (Node | string
   for (const c of kids) if (c !== null && c !== false) el.append(c);
   return el;
 };
+const cardBg = (frame: string, art: string) => {
+  const layers = [asset(frame), asset(art)].filter(Boolean).map((u) => `url(${u})`);
+  return layers.length ? `background-image:${layers.join(',')}` : '';
+};
 const bgImg = (k: string) => (asset(k) ? `background-image:url(${asset(k)})` : '');
 
 // ---------- engine helpers ----------
@@ -246,7 +250,7 @@ function render() {
     const sel = ui.sel?.kind === 'hand' && ui.sel.id === ci.uid;
     const sameId = me.hand.find((x) => x.cardId === ci.cardId && playable.has(x.uid));
     hand.append(h('div', {
-      class: `card ${d.cls}${sel ? ' sel' : ''}${sameId || s.active !== ME ? '' : ' dim'}`, style: bgImg('art/' + d.id),
+      class: `card ${d.cls}${sel ? ' sel' : ''}${sameId || s.active !== ME ? '' : ' dim'}`, style: cardBg(d.kind === 'monster' ? 'frame/' + d.cls : 'frame/' + d.kind, 'art/' + d.id),
       onclick: () => { ui.info = `<b>${d.name}</b> ${d.kind === 'monster' ? `L${d.level} · ${d.atk}/${d.hp} · SPD ${d.speed}` : d.spellType ?? d.kind}<br>${d.text}`; ui.sel = sameId ? { kind: 'hand', id: sameId.uid } : null; ui.picks = []; render(); },
     }, h('span', { class: 'cost' }, d.kind === 'monster' ? `L${d.level}` : d.kind === 'spell' ? 'Spell' : 'Trap'), h('span', {}, d.name), d.kind === 'monster' ? h('span', {}, `${d.atk}/${d.hp}`) : null));
   }
@@ -272,6 +276,6 @@ function renderMenu() {
     pick('Enemy deck', deckNames, ui.aiDeck, (k) => (ui.aiDeck = k)),
     pick('Enemy bot', Object.fromEntries(Object.entries(BOT_CHOICES).map(([k, v]) => [k, v.label])), ui.level, (k) => (ui.level = k)),
     h('button', { class: 'primary', onclick: startDuel }, 'Start duel'),
-    h('small', {}, `${CARDS.length} cards · placeholder art`)));
+    h('small', {}, `${CARDS.length} cards · card illustrations coming in step 4`)));
 }
 render();

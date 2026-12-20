@@ -36,9 +36,8 @@ button:disabled { opacity: .4; }
 .unit .st { color: var(--text); }
 .cell .unit { background-size: contain; background-repeat: no-repeat; background-position: center; }
 .unit.ancient { font-size: 9px; justify-content: flex-end; background-color: transparent; text-shadow: 0 0 3px #000, 0 0 3px #000; }
-.hand { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--panel); min-height: 92px; }
-.card { flex: 0 0 66px; height: 80px; background: var(--card-bg); border-radius: var(--radius); padding: 4px; font-size: 10px; display: flex; flex-direction: column; justify-content: space-between; border: 2px solid var(--card-common); background-size: cover; }
-.card.elite { border-color: var(--card-elite); } .card.hero { border-color: var(--card-hero); } .card.boss { border-color: var(--card-boss); }
+.hand { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--panel); min-height: 102px; }
+.card { flex: 0 0 64px; height: 90px; background-color: var(--card-bg); border-radius: var(--radius); padding: 7px 7px 8px; font-size: 9px; display: flex; flex-direction: column; justify-content: space-between; background-size: 100% 100%, 84% 50%; background-position: center, 50% 18%; background-repeat: no-repeat; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .card.sel { outline: 2px solid var(--hl-select); }
 .card.dim { opacity: .5; }
 .card .cost { font-weight: 700; }
@@ -48,7 +47,8 @@ button:disabled { opacity: .4; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; background: var(--panel); border-top: 1px solid var(--panel-edge); padding: 10px; display: flex; flex-direction: column; gap: 6px; max-height: 60dvh; overflow-y: auto; z-index: 10; }
 .log { font-size: 11px; color: var(--text-dim); padding: 0 8px 4px; height: 30px; overflow: hidden; }
 .menu { padding: 24px 16px; display: flex; flex-direction: column; gap: 12px; background-size: cover; flex: 1; }
-.card span:nth-child(2) { font-family: var(--font-title); font-size: 9px; }
+.card span:nth-child(2) { font-family: var(--font-title); font-size: 7.5px; line-height: 1.05; margin-top: auto; }
+.card span:nth-child(3) { font-size: 9px; }
 .menu h1 { font-family: var(--font-title); margin: 0 0 8px; }
 .menu .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .menu button.on { background: var(--accent); color: var(--accent-text); }

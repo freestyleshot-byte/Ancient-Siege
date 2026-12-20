@@ -10,11 +10,19 @@ import tLava from './img/tile-lava.jpg';
 import tSwamp from './img/tile-swamp.jpg';
 import aHoly from './img/ancient-holy.png';
 import aDark from './img/ancient-dark.png';
+import fCommon from './img/frame-common.webp';
+import fElite from './img/frame-elite.webp';
+import fHero from './img/frame-hero.webp';
+import fBoss from './img/frame-boss.webp';
+import fSpell from './img/frame-spell.webp';
+import fTrap from './img/frame-trap.webp';
+import cBack from './img/card-back.webp';
+import bgMenu from './img/bg-menu.jpg';
 
 export interface Slot { src: string | null; size: string; use: string }
 
 export const ASSETS: Record<string, Slot> = {
-  'bg/menu':        { src: null, size: '1170x2532', use: 'Title / deck select screen background' },
+  'bg/menu':        { src: bgMenu, size: '1170x2532', use: 'Title / deck select screen background' },
   'bg/board':       { src: null, size: '1170x2532', use: 'Behind the 5x18 board during a duel' },
   'tile/plain':     { src: tPlain, size: '256x128', use: 'Normal playfield cell' },
   'tile/home':      { src: tHome, size: '256x128', use: 'Home rows (behind each Ancient)' },
@@ -23,13 +31,13 @@ export const ASSETS: Record<string, Slot> = {
   'tile/swamp':     { src: tSwamp, size: '256x128', use: 'Swamp cell (made by effects)' },
   'ancient/holy':   { src: aHoly, size: '512x512', use: 'Holy Ancient on the board' },
   'ancient/dark':   { src: aDark, size: '512x512', use: 'Dark Ancient on the board' },
-  'frame/common':   { src: null, size: '600x840', use: 'Card frame, Common' },
-  'frame/elite':    { src: null, size: '600x840', use: 'Card frame, Elite' },
-  'frame/hero':     { src: null, size: '600x840', use: 'Card frame, Hero' },
-  'frame/boss':     { src: null, size: '600x840', use: 'Card frame, Boss' },
-  'frame/spell':    { src: null, size: '600x840', use: 'Card frame, Spell' },
-  'frame/trap':     { src: null, size: '600x840', use: 'Card frame, Trap' },
-  'card/back':      { src: null, size: '600x840', use: 'Card back (opponent hand, deck)' },
+  'frame/common':   { src: fCommon, size: '600x840', use: 'Card frame, Common' },
+  'frame/elite':    { src: fElite, size: '600x840', use: 'Card frame, Elite' },
+  'frame/hero':     { src: fHero, size: '600x840', use: 'Card frame, Hero' },
+  'frame/boss':     { src: fBoss, size: '600x840', use: 'Card frame, Boss' },
+  'frame/spell':    { src: fSpell, size: '600x840', use: 'Card frame, Spell' },
+  'frame/trap':     { src: fTrap, size: '600x840', use: 'Card frame, Trap' },
+  'card/back':      { src: cBack, size: '600x840', use: 'Card back (opponent hand, deck)' },
   'icon/atk':       { src: null, size: '96x96', use: 'Attack stat icon' },
   'icon/hp':        { src: null, size: '96x96', use: 'HP stat icon' },
   'icon/speed':     { src: null, size: '96x96', use: 'Speed stat icon' },
