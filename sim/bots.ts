@@ -45,10 +45,13 @@ export const greedyScore: Scorer = (s, me) => {
 };
 
 
-export const W = { bridge: 1200, progress: 0.35, threat: 0, bridgeCell: 250, exposure: 0.5, ancientThreat: 1.0 };
+// Tuned 2026-12-20 with look-ahead search: of the positional terms only the threat on each Ancient helped.
+export const W = { bridge: 0, progress: 0, threat: 0, bridgeCell: 0, exposure: 0, ancientThreat: 0.5 };
 
 /** Positional: greedy plus advancement, bridges, threat on Ancients and exposure. */
-export const positionalScore: Scorer = (s, me) => {
+export const positionalScore: Scorer = (s, me) => positionalWith(W)(s, me);
+
+export const positionalWith = (W: Record<string, number>): Scorer => (s, me) => {
   let v = greedyScore(s, me);
   if (Math.abs(v) >= WIN) return v;
   const op = other(me);
@@ -66,12 +69,12 @@ export const positionalScore: Scorer = (s, me) => {
     if ([1, 3, 5].includes(u.pos.c) && u.pos.r >= 8 && u.pos.r <= 11) v += sign * W.bridgeCell;
   }
   // threat map, both ways: expected losses next turn from units that can reach each other
-  v += threatBalance(s, me);
+  v += threatBalance(s, me, W);
   return v;
 };
 
 /** Damage each side can bring onto each enemy unit (and Ancient) on its next turn, as expected losses. */
-function threatBalance(s: GameState, me: PlayerId): number {
+function threatBalance(s: GameState, me: PlayerId, W: Record<string, number>): number {
   let v = 0;
   for (const side of [me, other(me)] as PlayerId[]) {
     const sign = side === me ? -1 : 1;          // my units under threat cost me; enemy units under threat help me
@@ -97,9 +100,12 @@ function threatBalance(s: GameState, me: PlayerId): number {
 }
 
 /** Archetype-aware: positional plus plans that pay off over several turns. */
-export const archetypeScore: Scorer = (s, me) => {
-  let v = positionalScore(s, me);
-  if (Math.abs(v) >= WIN) return v;
+export const archetypeScore: Scorer = (s, me) => archetypeWith(1)(s, me);
+
+export const archetypeWith = (k: number): Scorer => (s, me) => {
+  const pos = positionalScore(s, me);
+  if (Math.abs(pos) >= WIN) return pos;
+  let v = 0;
   const ps = s.players[me];
   const mine = s.units.filter((u) => u.owner === me);
   const inHand = (id: string) => ps.hand.some((c) => c.cardId === id);
@@ -134,13 +140,13 @@ export const archetypeScore: Scorer = (s, me) => {
   if (priestSpells && mine.some((u) => def(u).types?.includes('Priest'))) v += priestSpells * 400;
   // swarm and pack decks want bodies next to each other
   if (ps.spells.some((x) => x.card.cardId === 'pack-instinct') || ps.field?.cardId === 'castle') v += mine.length * 200;
-  return v;
+  return pos + k * v;
 };
 
 // ---------------------------------------------------------------- the shared decision loop
 
 /** A copy of the state with everything this player could not know removed. */
-function fog(s: GameState, me: PlayerId): GameState {
+export function fog(s: GameState, me: PlayerId): GameState {
   const f = cloneState(s);
   for (const t of f.players[other(me)].traps) t.card = null;
   f.rng = (f.turn * 2654435761) >>> 0; // future coin flips are unknown to the bot
@@ -152,11 +158,16 @@ function tryAction(f: GameState, a: Action): GameState | null {
 }
 
 export function makeBot(rawScore: Scorer, opts: { maxBattleOptions?: number } = {}): Bot {
-  const score: Scorer = (st, me) => withModsCache(() => rawScore(st, me));
-  return (s: GameState, h: { rng: number }): Action => {
+  const choose = makeChooser(rawScore, opts);
+  return (s: GameState, h: { rng: number }): Action => choose(s, fog(s, s.active), h);
+}
+
+/** One decision: best-scoring legal action on the fogged state `f` (s is only used for its legal actions). */
+export function makeChooser(rawScore: Scorer, opts: { maxBattleOptions?: number; noise?: () => number } = {}) {
+  const score: Scorer = (st, me) => withModsCache(() => rawScore(st, me)) + (opts.noise ? opts.noise() : 0);
+  return (s: GameState, f: GameState, h: { rng: number }): Action => {
     const me = s.active;
     const acts = legalActions(s);
-    const f = fog(s, me);
     const base = score(f, me);
     if (s.phase === 'battle') {
       // act with one unit at a time, the one closest to the enemy first
@@ -209,4 +220,4 @@ function discardChoice(s: GameState, me: PlayerId): string[] {
 export const greedyBot = makeBot(greedyScore, { maxBattleOptions: 60 });
 export const positionalBot = makeBot(positionalScore, { maxBattleOptions: 60 });
 export const archetypeBot = makeBot(archetypeScore, { maxBattleOptions: 60 });
-export const BOTS = { greedy: greedyBot, positional: positionalBot, archetype: archetypeBot };
+export const BOTS = { greedy: greedyBot, positional1: positionalBot, archetype1: archetypeBot };

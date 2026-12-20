@@ -42,3 +42,30 @@ attacks), then retune with larger samples. Duels also need to run about 10x fast
   No setting of the extra scoring terms moves the result outside noise (about +/-3.5% at 200 duels).
   Conclusion: one-move-ahead scoring has hit its ceiling. The positional and archetype bots need real
   search (look at the opponent's reply), not more scoring terms. That is the next piece of work.
+
+## Update (round 3): look-ahead search
+
+`sim/search.ts`: each turn the bot drafts 3 full turn plans (one clean, two with scoring noise), plays the
+opponent's Battle Phase reply to each with the greedy policy, and commits to the plan that leaves the best
+board. It follows that plan and redrafts if the real game diverges. Duels run on all 4 cores (`sim/parallel.ts`).
+
+| Pairing (200 duels, 100 random-deck seeds, both seats) | Win rate |
+| --- | --- |
+| search + greedy score vs greedy | 61.0% |
+| search + 1 plan only vs greedy (control) | 46.5% |
+| **positional** (search + Ancient-threat term) vs greedy | **63.0%** |
+| archetype-aware (search + plan terms) vs greedy | 58-61% |
+
+Search is what makes the difference; of the scoring terms only the threat on each Ancient helped.
+
+Archetype decks (`sim/archetypes.ts`) against random decks on the greedy bot, 100 duels each:
+
+| Deck | Piloted by archetype bot | Piloted by positional bot |
+| --- | --- | --- |
+| Demons (tribute chain) | 78% | 77% |
+| Priests (equip) | 26% | 29% |
+| Undead (recursion) | 71% | 76% |
+
+**Open:** the archetype-aware bot is not yet better than positional at piloting these decks, and the Priest
+deck loses badly under both. Next: check whether the bots actually use Great Heal / Wrath charges and
+Talent well, and whether the Priest deck itself is weak.

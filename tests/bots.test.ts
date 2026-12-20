@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { archetypeBot, greedyBot, positionalBot } from '../sim/bots';
+import { SEARCH_BOTS } from '../sim/search';
 import { randomDeck } from '../sim/decks';
 import { playDuel } from '../sim/duel';
 import { battleFor, C, place, started } from './helpers';
@@ -7,7 +8,7 @@ import { battleFor, C, place, started } from './helpers';
 describe('bots', () => {
   it('each bot plays a full duel to a result using only legal actions', () => {
     const decks: [string[], string[]] = [randomDeck(11, ['monster', 'spell', 'trap']), randomDeck(12, ['monster', 'spell', 'trap'])];
-    for (const bot of [greedyBot, positionalBot, archetypeBot]) {
+    for (const bot of [greedyBot, positionalBot, archetypeBot, SEARCH_BOTS.positional, SEARCH_BOTS.archetype]) {
       const r = playDuel(3, decks, [bot, greedyBot]);
       expect(r.winner).not.toBeNull();
     }

@@ -6,7 +6,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "duel": "tsx sim/runDuel.ts",
-    "tourney": "tsx sim/tourney.ts"
+    "tourney": "tsx sim/tourney.ts",
+    "archcheck": "tsx sim/archcheck.ts"
   },
   "devDependencies": {
     "typescript": "^5.6.0",
