@@ -9,13 +9,18 @@
     "tourney": "tsx sim/tourney.ts",
     "archcheck": "tsx sim/archcheck.ts",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "server": "tsx server/main.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "vite": "^6.4.6",
     "vitest": "^2.1.0"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   }
 }

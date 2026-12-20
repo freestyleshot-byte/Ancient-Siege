@@ -10,5 +10,5 @@
     "resolveJsonModule": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["engine", "sim", "tests", "cards", "web"]
+  "include": ["engine", "sim", "tests", "cards", "web", "server"]
 }

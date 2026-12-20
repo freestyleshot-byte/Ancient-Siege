@@ -1,6 +1,7 @@
 // Phone browser client for PvE. Pure view over the engine: every move is an engine Action from legalActions().
 import { apply, createGame } from '../engine/game';
-import { legalActions, defaultTrapCells } from '../engine/legal';
+import { legalActions as rawLegal, defaultTrapCells } from '../engine/legal';
+const legalActions = (s: GameState): Action[] => { try { return rawLegal(s); } catch { return []; } };
 import { card, CARDS } from '../engine/cards';
 import { ancientCell, isBridge, isLava, onOwnHalf, eq, key } from '../engine/board';
 import { randInt } from '../engine/rng';
@@ -12,7 +13,7 @@ import { randomDeck } from '../sim/decks';
 import type { Bot } from '../sim/duel';
 import { asset } from './theme/assets';
 
-const ME: PlayerId = 1, AI: PlayerId = 0;
+let ME: PlayerId = 1, AI: PlayerId = 0; // in PvP, ME is the seat the server gave us
 const BOT_CHOICES: Record<string, { label: string; bot: Bot }> = {
   easy: { label: 'Easy (greedy)', bot: BOTS.greedy },
   normal: { label: 'Normal (positional)', bot: SEARCH_BOTS.positional },
@@ -26,6 +27,7 @@ const DECKS: Record<string, () => string[]> = {
 type Sel = { kind: 'hand' | 'unit' | 'trap'; id: string } | null;
 const ui = {
   screen: 'menu' as 'menu' | 'duel',
+  mode: 'pve' as 'pve' | 'pvp', ws: null as WebSocket | null, code: '', joinCode: '', deadline: null as number | null, status: '',
   deck: 'demons', aiDeck: 'random', level: 'normal',
   s: null as GameState | null,
   sel: null as Sel, picks: [] as Cell[], info: '' as string,
@@ -121,6 +123,7 @@ function startDuel() {
   render();
 }
 function doAct(a: Action, rerender = true) {
+  if (ui.mode === 'pvp') { ui.ws?.send(JSON.stringify({ t: 'act', action: a })); ui.sel = null; ui.picks = []; return render(); }
   try {
     const r = apply(ui.s!, a);
     ui.s = r.state; ui.err = '';
@@ -131,6 +134,7 @@ function doAct(a: Action, rerender = true) {
   if (rerender) { render(); maybeBot(); }
 }
 function maybeBot() {
+  if (ui.mode === 'pvp') return;
   const s = ui.s!;
   if (s.phase === 'over' || s.phase === 'setup' || s.active !== AI || ui.busy) return;
   ui.busy = true; render();
@@ -194,11 +198,12 @@ function render() {
   const s = ui.s!; const me = s.players[ME], ai = s.players[AI];
   const hl = highlights(s);
   app.append(h('div', { class: 'bar' },
-    h('b', {}, 'Enemy'), ...[`Ancient ${ai.ancientHp}`, `⚡${ai.energy}`, `Hand ${ai.hand.length}`, `Deck ${ai.deck.length}`].map((t) => h('span', {}, t)),
-    h('span', { class: 'grow' }), ui.busy ? 'thinking…' : ''));
+    h('b', {}, ui.mode === 'pvp' ? 'Opponent' : 'Enemy'), ...[`Ancient ${ai.ancientHp}`, `⚡${ai.energy}`, `Hand ${count(ai.hand)}`, `Deck ${count(ai.deck)}`].map((t) => h('span', {}, t)),
+    h('span', { class: 'grow' }), ui.busy ? 'thinking…' : ui.deadline ? `${Math.max(0, Math.ceil((ui.deadline - Date.now()) / 1000))}s` : ''));
   const board = h('div', { class: 'board', style: bgImg('bg/board') });
   const myTraps = new Set(me.traps.filter((t) => t.coord).map((t) => key(t.coord!)));
-  for (let r = 1; r <= 18; r++) for (let c = 1; c <= 5; c++) {
+  for (let rr = 1; rr <= 18; rr++) for (let cc = 1; cc <= 5; cc++) {
+    const r = ME === 1 ? rr : 19 - rr, c = ME === 1 ? cc : 6 - cc;
     const cell = { c, r }; const k = key(cell); const terr = s.terrain[k]?.make;
     let cls = 'cell';
     if (r <= 3 || r >= 16) cls += ' home'; else if (terr) cls += ' ' + terr; else if (isLava(cell)) cls += ' lava'; else if (isBridge(cell)) cls += ' bridge';
@@ -229,9 +234,11 @@ function render() {
   // action row
   const row = h('div', { class: 'actions' });
   if (s.phase === 'over') {
-    row.append(h('b', {}, s.winner === ME ? 'You win!' : s.winner === AI ? 'You lose' : 'Draw'), ` (${s.winReason ?? ''})`, h('button', { class: 'primary', onclick: () => { ui.screen = 'menu'; render(); } }, 'Menu'));
+    row.append(h('b', {}, s.winner === ME ? 'You win!' : s.winner === AI ? 'You lose' : 'Draw'), ` (${s.winReason ?? ''})`, h('button', { class: 'primary', onclick: () => { ui.ws?.close(); ui.ws = null; ui.mode = 'pve'; ui.deadline = null; ui.status = ''; ME = 1; AI = 0; ui.screen = 'menu'; render(); } }, 'Menu'));
+  } else if (s.phase === 'setup' && s.players[ME].traps[0].coord) {
+    row.append('Waiting for the opponent to place traps…');
   } else if (s.phase === 'setup') {
-    row.append(`Traps ${ui.setup.length}/3 `, h('button', { class: 'primary', disabled: ui.setup.length !== 3, onclick: () => { doAct({ type: 'bindTraps', player: ME, cells: ui.setup }); ui.log = ['Duel started.']; render(); maybeBot(); } }, 'Confirm traps'));
+    row.append(`Traps ${ui.setup.length}/3 `, h('button', { class: 'primary', disabled: ui.setup.length !== 3, onclick: () => { doAct({ type: 'bindTraps', player: ME, cells: ui.setup }); ui.log = [ui.mode === 'pvp' ? 'Waiting for opponent…' : 'Duel started.']; render(); maybeBot(); } }, 'Confirm traps'));
   } else if (s.active === ME) {
     row.append(h('b', {}, phaseName(s.phase)));
     const legal = legalActions(s);
@@ -239,9 +246,9 @@ function render() {
     if (next) row.append(h('button', { onclick: () => doAct(next) }, 'Next phase'));
     if (end) row.append(h('button', { class: 'primary', onclick: () => doAct(end) }, 'End turn'));
     for (const a of legal.filter((x) => x.type === 'use' && !ui.sel)) row.append(h('button', { onclick: () => { ui.sel = { kind: 'unit', id: (a as any).unit }; render(); } }, label(s, a)));
-  } else row.append('Enemy turn…');
+  } else row.append(ui.mode === 'pvp' ? "Opponent's turn…" : 'Enemy turn…');
   app.append(row);
-  app.append(h('div', { class: 'bar' }, h('b', {}, 'You'), ...[`Ancient ${me.ancientHp}`, `⚡${me.energy}/${me.energyCap}`, `Talent ${me.talent}`, `Deck ${me.deck.length}`, `GY ${me.graveyard.length}`].map((t) => h('span', {}, t))));
+  app.append(h('div', { class: 'bar' }, h('b', {}, 'You'), ...[`Ancient ${me.ancientHp}`, `⚡${me.energy}/${me.energyCap}`, `Talent ${me.talent}`, `Deck ${count(me.deck)}`, `GY ${me.graveyard.length}`].map((t) => h('span', {}, t))));
   // hand
   const hand = h('div', { class: 'hand' });
   const playable = new Set(legalActions(s).filter((a) => a.player === ME && 'card' in a).map((a) => (a as any).card));
@@ -265,6 +272,7 @@ function render() {
     app.append(sheet);
   }
 }
+const count = (x: unknown) => (typeof x === 'number' ? x : (x as unknown[]).length);
 const phaseName = (p: string) => ({ main1: 'Main 1', battle: 'Battle', main2: 'Main 2' } as Record<string, string>)[p] ?? p;
 function renderMenu() {
   const pick = (title: string, opts: Record<string, string>, cur: string, set: (k: string) => void) =>
@@ -275,7 +283,41 @@ function renderMenu() {
     pick('Your deck', deckNames, ui.deck, (k) => (ui.deck = k)),
     pick('Enemy deck', deckNames, ui.aiDeck, (k) => (ui.aiDeck = k)),
     pick('Enemy bot', Object.fromEntries(Object.entries(BOT_CHOICES).map(([k, v]) => [k, v.label])), ui.level, (k) => (ui.level = k)),
-    h('button', { class: 'primary', onclick: startDuel }, 'Start duel'),
+    h('button', { class: 'primary', onclick: startDuel }, 'Start duel vs bot'),
+    h('div', {}, 'Play online (uses Your deck)'),
+    h('div', { class: 'row' },
+      h('button', { onclick: () => online({ t: 'create', deck: DECKS[ui.deck]() }) }, 'Create room'),
+      h('input', { placeholder: 'CODE', maxlength: '5', value: ui.joinCode, style: 'width:6em;font-size:16px;text-transform:uppercase', oninput: (e: Event) => (ui.joinCode = (e.target as HTMLInputElement).value) }),
+      h('button', { onclick: () => online({ t: 'join', code: ui.joinCode, deck: DECKS[ui.deck]() }) }, 'Join')),
+    ui.status ? h('div', {}, ui.status) : null,
     h('small', {}, `${CARDS.length} cards · card illustrations coming in step 4`)));
 }
+// ---------- online (PvP) ----------
+function serverUrl() {
+  const q = new URLSearchParams(location.search).get('server');
+  return q ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+}
+function online(first: object) {
+  ui.status = 'Connecting…'; render();
+  let ws: WebSocket;
+  try { ws = new WebSocket(serverUrl()); } catch { ui.status = 'Could not reach the game server.'; return render(); }
+  ui.ws = ws;
+  ws.onopen = () => ws.send(JSON.stringify(first));
+  ws.onerror = () => { ui.status = 'Could not reach the game server.'; render(); };
+  ws.onclose = () => { if (ui.mode === 'pvp' && ui.s?.phase !== 'over') { ui.log.unshift('Disconnected.'); render(); } };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    if (m.t === 'room') { ui.code = m.code; ME = m.seat; AI = (1 - m.seat) as PlayerId; ui.status = `Room ${m.code}: share this code. Waiting for opponent…`; }
+    if (m.t === 'error') { ui.err = m.msg; if (ui.screen === 'menu') ui.status = m.msg; }
+    if (m.t === 'opponentLeft') ui.log.unshift('Opponent disconnected.');
+    if (m.t === 'state') {
+      if (ui.screen !== 'duel') { ui.screen = 'duel'; ui.mode = 'pvp'; ui.setup = []; ui.sel = null; ui.picks = []; ui.log = [`Room ${ui.code}. Pick 3 cells on your half for your traps.`]; }
+      ui.s = m.view; ui.deadline = m.deadline; ui.err = '';
+      for (const e of m.events) { const d = describeEvent(e); if (d) ui.log.unshift(d); }
+      ui.log = ui.log.slice(0, 6);
+    }
+    render();
+  };
+}
+setInterval(() => { if (ui.mode === 'pvp' && ui.deadline && ui.screen === 'duel' && !ui.sel) render(); }, 1000);
 render();
