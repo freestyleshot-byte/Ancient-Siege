@@ -5,6 +5,7 @@ import {
   onOwnHalf, onPlayfield, orthoNeighbours, ownBridgeRows, summonRow,
 } from './board';
 import { card } from './cards';
+import { cloneState } from './clone';
 import { validateDeck } from './deck';
 import type { Ability } from './effects';
 import {
@@ -618,7 +619,7 @@ function specialAbility(s: GameState, u: Unit, name: string, aim: Aim | undefine
 // ---------------------------------------------------------------- reducer
 
 export function apply(input: GameState, action: Action): Result {
-  const s: GameState = structuredClone(input);
+  const s: GameState = cloneState(input);
   const ev: GameEvent[] = [];
   if (s.phase === 'over') fail('the duel is over');
 
@@ -767,7 +768,7 @@ export function apply(input: GameState, action: Action): Result {
       validatePath(s, u, path, land);
       if (action.ability) {
         // check against the post-move position
-        const probe = structuredClone(s);
+        const probe = cloneState(s);
         const pu = getUnit(probe, u.uid)!;
         if (path.length) pu.pos = path[path.length - 1];
         const b = abilityBlock(probe, pu, action.ability, action.aim, 'active');

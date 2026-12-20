@@ -25,3 +25,20 @@ opponent has a trap set (no peeking).
 **Not good enough yet.** Positional and archetype-aware should beat greedy and do not. One-ply scoring
 lets their extra terms override real trades. Planned fix: a short opponent-reply search (2-ply on
 attacks), then retune with larger samples. Duels also need to run about 10x faster for step 2.
+
+## Update (2026-12-20, second round)
+
+- Duels now run about 5x faster (1,530 ms to 320 ms per bot-vs-bot duel): a hand-written state copy
+  replaced `structuredClone`, and modifier lookups are cached while a bot scores a board.
+- Tuning experiment, positional vs greedy, 200 duels per setting (100 seeds, both seats, decks swapped):
+
+| Positional terms switched on | Positional win rate |
+| --- | --- |
+| none (same as greedy) | 48% |
+| Ancient threat | 50.5% |
+| Ancient threat + exposure | 49% |
+| Ancient threat + bridges + advancement | 48.5% |
+
+  No setting of the extra scoring terms moves the result outside noise (about +/-3.5% at 200 duels).
+  Conclusion: one-move-ahead scoring has hit its ceiling. The positional and archetype bots need real
+  search (look at the opponent's reply), not more scoring terms. That is the next piece of work.

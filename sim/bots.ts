@@ -5,7 +5,8 @@
 import { ancientCell, manhattan } from '../engine/board';
 import { card } from '../engine/cards';
 import { apply } from '../engine/game';
-import { atkOf, def, getUnit, hasStatus, maxHpOf, other, speedOf } from '../engine/interp';
+import { cloneState } from '../engine/clone';
+import { atkOf, def, getUnit, hasStatus, maxHpOf, other, speedOf, withModsCache } from '../engine/interp';
 import { legalActions } from '../engine/legal';
 import type { Action, GameState, PlayerId, Unit } from '../engine/types';
 import type { Bot } from './duel';
@@ -140,7 +141,7 @@ export const archetypeScore: Scorer = (s, me) => {
 
 /** A copy of the state with everything this player could not know removed. */
 function fog(s: GameState, me: PlayerId): GameState {
-  const f = structuredClone(s);
+  const f = cloneState(s);
   for (const t of f.players[other(me)].traps) t.card = null;
   f.rng = (f.turn * 2654435761) >>> 0; // future coin flips are unknown to the bot
   return f;
@@ -150,7 +151,8 @@ function tryAction(f: GameState, a: Action): GameState | null {
   try { return apply(f, a).state; } catch { return null; }
 }
 
-export function makeBot(score: Scorer, opts: { maxBattleOptions?: number } = {}): Bot {
+export function makeBot(rawScore: Scorer, opts: { maxBattleOptions?: number } = {}): Bot {
+  const score: Scorer = (st, me) => withModsCache(() => rawScore(st, me));
   return (s: GameState, h: { rng: number }): Action => {
     const me = s.active;
     const acts = legalActions(s);

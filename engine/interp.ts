@@ -32,16 +32,23 @@ export function newUnit(p: Partial<Unit> & Pick<Unit, 'uid' | 'cardId' | 'owner'
 // ---------------------------------------------------------------- abilities in force
 
 /** A unit's own abilities that are switched on (Talent abilities need the Talent, 12.6). */
+const abCache = new Map<string, Ability[]>();
 export function abilitiesOf(u: Unit): Ability[] {
   if (u.tokenOf) return [];
-  return effectsOf(u.cardId).abilities.filter((a) => !a.talent || u.talent);
+  const k = u.cardId + (u.talent ? '+' : '');
+  let a = abCache.get(k);
+  if (!a) { a = effectsOf(u.cardId).abilities.filter((x) => !x.talent || u.talent); abCache.set(k, a); }
+  return a;
 }
+const AURA_CARDS = new Set(Object.entries(EFFECTS).filter(([, e]) => e.abilities.some((a) => a.aura)).map(([id]) => id));
+const FIELD_AURA_CARDS = new Set(Object.entries(EFFECTS).filter(([, e]) => e.abilities.some((a) => a.fieldAura)).map(([id]) => id));
 
 export interface Source { ability: Ability; holder: Unit; host?: Unit; spellUid?: string }
 
 /** Abilities carried by a unit's equip spells, with the host attached. */
 export function equipAbilities(s: GameState, u: Unit): Source[] {
   const out: Source[] = [];
+  if (!s.players[0].spells.length && !s.players[1].spells.length) return out;
   for (const sp of s.players[u.owner].spells.concat(s.players[other(u.owner)].spells)) {
     if (sp.host !== u.uid || sp.faceDown) continue;
     for (const ability of effectsOf(sp.card.cardId).abilities) out.push({ ability, holder: u, host: u, spellUid: sp.card.uid });
@@ -72,14 +79,33 @@ export function matches(u: Unit, f: Filter | undefined): boolean {
 let heldBridges = new Map<PlayerId, boolean[]>();
 
 /** All modifiers acting on a unit: its own passives, its equips, and auras around it. */
+let modsCache: Map<string, Mods[]> | null = null;
+/** Runs `fn` with modifier lookups cached. Only for read-only work on a finished state (bot scoring). */
+export function withModsCache<T>(fn: () => T): T {
+  modsCache = new Map();
+  try { return fn(); } finally { modsCache = null; }
+}
+
 export function modsOn(s: GameState, u: Unit): Mods[] {
+  if (modsCache) {
+    const hit = modsCache.get(u.uid);
+    if (hit) return hit;
+    const m = modsOnRaw(s, u);
+    modsCache.set(u.uid, m);
+    return m;
+  }
+  return modsOnRaw(s, u);
+}
+
+function modsOnRaw(s: GameState, u: Unit): Mods[] {
   const out: Mods[] = [];
   for (const a of abilitiesOf(u)) if (a.mods && a.kind === 'passive' && !a.on) out.push(a.mods);
   for (const { ability } of equipAbilities(s, u)) if (ability.mods) out.push(ability.mods);
   heldBridges = new Map([[0, s.players[0].bridges], [1, s.players[1].bridges]]);
   for (const q of [0, 1] as PlayerId[]) {
     const ps = s.players[q];
-    const cards = ps.spells.filter((x) => !x.host && !x.faceDown).map((x) => x.card).concat(ps.field ? [ps.field] : []);
+    const cards = ps.spells.filter((x) => !x.host && !x.faceDown && FIELD_AURA_CARDS.has(x.card.cardId)).map((x) => x.card)
+      .concat(ps.field && FIELD_AURA_CARDS.has(ps.field.cardId) ? [ps.field] : []);
     for (const c of cards) for (const a of effectsOf(c.cardId).abilities) {
       const fa = a.fieldAura;
       if (!fa) continue;
@@ -88,6 +114,7 @@ export function modsOn(s: GameState, u: Unit): Mods[] {
     }
   }
   for (const o of s.units) {
+    if (!AURA_CARDS.has(o.cardId) || o.tokenOf) continue;
     for (const a of abilitiesOf(o)) {
       if (!a.aura) continue;
       const au = a.aura;
