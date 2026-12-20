@@ -323,10 +323,12 @@ function startTurn(s: GameState, p: PlayerId, ev: GameEvent[]) {
   ps.spellsCastThisTurn = 0;
   for (const u of s.units) if (u.owner === p) { u.acted = false; u.summonedInMain2 = false; }
   ev.push({ t: 'turnStart', player: p, turn: s.turn });
-  const drawn = ps.deck.shift();                                       // Draw (1.2, 4.5)
-  if (!drawn) { endGame(s, other(p), 'deck out', ev); return; }
-  ps.hand.push(drawn);
-  ev.push({ t: 'draw', player: p });
+  if (s.turn > 1) {                      // rule change 2026-12-21: first player skips the draw on turn 1
+    const drawn = ps.deck.shift();                                     // Draw (1.2, 4.5)
+    if (!drawn) { endGame(s, other(p), 'deck out', ev); return; }
+    ps.hand.push(drawn);
+    ev.push({ t: 'draw', player: p });
+  }
   ps.energy = Math.min(1 + ps.turnsTaken, ps.energyCap);               // Standby (6.1)
   if (p !== s.first && ps.turnsTaken === 1) ps.energy += 1;            // 6.5
   startTurnUpkeep(s, p, ev);
