@@ -258,7 +258,7 @@
  },
  {
   "no": 15,
-  "id": "hell-s-judgement",
+  "id": "hells-judgement",
   "name": "Hell's Judgement",
   "kind": "spell",
   "cls": "common",
@@ -475,7 +475,7 @@
  },
  {
   "no": 29,
-  "id": "john-s-boots",
+  "id": "johns-boots",
   "name": "John's Boots",
   "kind": "spell",
   "cls": "common",
@@ -2297,7 +2297,7 @@
  },
  {
   "no": 131,
-  "id": "dragon-s-roost",
+  "id": "dragons-roost",
   "name": "Dragon's Roost",
   "kind": "spell",
   "cls": "elite",

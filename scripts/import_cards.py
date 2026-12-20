@@ -7,7 +7,7 @@ import json, re, sys
 import openpyxl
 
 def slug(name):
-    return re.sub(r'[^a-z0-9]+', '-', name.strip().lower()).strip('-')
+    return re.sub(r'[^a-z0-9]+', '-', name.strip().lower().replace("'", '').replace('\u2019', '')).strip('-')
 
 def main(src, dst):
     ws = openpyxl.load_workbook(src).active
