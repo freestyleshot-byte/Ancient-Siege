@@ -16,6 +16,6 @@ export function validateDeck(ids: string[]): string[] {
     if (n > limit) errs.push(`${c.name}: ${n} copies, ${c.cls} limit is ${limit} (3.2)`);
     if (c.cls === 'boss') bosses++;
   }
-  if (bosses > 5) errs.push(`${bosses} Boss monsters, maximum is 5 (3.3)`);
+  if (bosses > 3) errs.push(`${bosses} Boss monsters, maximum is 3 (3.3, changed from 5 on 2026-12-20)`);
   return errs;
 }

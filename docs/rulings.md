@@ -57,3 +57,4 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - Black Dragon of Calamity, Dark Fire Breath removing field spells from cells: field spells are not per-cell in the rules.
 - The Great Swamp and Lamia's swamp cells: the Infection after 2 turns in swamp. The -1 Speed works.
 - A17 Equip-granted abilities (Great Heal, Wrath of the Gods) are used "anytime" in Battle Phase and do not spend the wearer's battle action.
+- RULE CHANGE 3.3 (Minh, 2026-12-20): a deck may hold at most 3 Boss monsters (was 5). Archetype decks Warrior and Goodstuff trimmed to 3 Bosses.
