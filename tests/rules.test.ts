@@ -15,7 +15,7 @@ describe('setup (1.3, 4.1-4.5)', () => {
     expect(s.players[1 - first].deck.length).toBe(35);
     expect(new Set(s.players.map((p) => p.ancient)).size).toBe(2);
     expect(s.players[first].energy).toBe(2);
-    expect(s.players.map((p) => p.ancientHp)).toEqual([20000, 20000]);
+    expect(s.players.map((p) => p.ancientHp)).toEqual([12000, 12000]);
   });
   it('trap coordinates must be on your own half and distinct (4.4)', () => {
     const s = createGame({ seed: 1, decks: [VANILLA, VANILLA] }).state;
@@ -161,7 +161,7 @@ describe('combat (9.1-9.8)', () => {
     const b = place(s, 'undead-bowman', 0, C(3, 13));     // 3 from 3-16
     expect(() => apply(s, { type: 'act', player: 0, unit: b.uid, attack: { ancient: 1 } })).toThrow();
     const t = run(s, { type: 'act', player: 0, unit: b.uid, path: [C(3, 14)], attack: { ancient: 1 } });
-    expect(t.players[1].ancientHp).toBe(19400);
+    expect(t.players[1].ancientHp).toBe(11400);
   });
   it('a monster acts once per Battle Phase (5.2)', () => {
     let s = battleFor(started(), 0);

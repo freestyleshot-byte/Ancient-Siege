@@ -2,7 +2,7 @@
 // Printed stats stay in cards.json; these multipliers are applied on load so every change is one line to undo.
 // Results rounded to the nearest 100.
 const HP = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AS_ANCIENT_HP;
-export const BALANCE_PATCH: string = 'patch-6' + (HP ? `-hp${HP}` : '');
+export const BALANCE_PATCH: string = 'patch-8' + (HP ? `-hp${HP}` : '');
 type M = { atk?: number; hp?: number };
 const set = (ids: string[], m: M) => Object.fromEntries(ids.map((id) => [id, m]));
 

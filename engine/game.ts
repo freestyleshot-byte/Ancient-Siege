@@ -18,12 +18,12 @@ import {
   type PlayerId, type PlayerState, type Result, type Target, type Unit,
 } from './types';
 
-// AS_ANCIENT_HP lets simulations try other values (step 2 game-length test); the rulebook value is 20000.
-export const ANCIENT_HP = Number((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AS_ANCIENT_HP ?? 20000);
+// Rule change 2026-12-21 (Minh): Ancients start at 12000 HP, was 20000. AS_ANCIENT_HP overrides it for simulations.
+export const ANCIENT_HP = Number((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AS_ANCIENT_HP ?? 12000);
 export const HAND_LIMIT = 7;
 export const FIELD_CAP = 10;
 export const BOSS_FIELD_CAP = 2;
-export const LAST_STAND_HP = ANCIENT_HP / 4; // 5000 at the rulebook's 20000
+export const LAST_STAND_HP = ANCIENT_HP / 4; // 3000 at 12000 HP
 export const SPELL_CELLS = 5;
 
 function fail(msg: string): never { throw new IllegalAction(msg); }

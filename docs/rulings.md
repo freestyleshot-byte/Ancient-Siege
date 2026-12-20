@@ -59,3 +59,7 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - A17 Equip-granted abilities (Great Heal, Wrath of the Gods) are used "anytime" in Battle Phase and do not spend the wearer's battle action.
 - RULE CHANGE 3.3 (Minh, 2026-12-20): a deck may hold at most 3 Boss monsters (was 5). Archetype decks Warrior and Goodstuff trimmed to 3 Bosses.
 - A18 An Infested Spider created by Chaos Witch Lamia cannot act on the turn it appears (fixes an endless spider loop found after the Boss cap).
+
+## Rule change: Ancient HP (approved by Minh 2026-12-21)
+- Ancients start at 12,000 HP (was 20,000). Last Stand triggers at 3,000 (a quarter of starting HP). Cuts the median game on the positional bot from 45 to 35 player-turns and deck-outs from 28% to 19%.
+- Fix 4 (first player skips turn-1 draw) was tried and undone at Minh's request: the first player draws as in the original rules.
