@@ -1,3 +1,4 @@
+import { card } from '../engine/cards';
 import { describe, expect, it } from 'vitest';
 import { apply } from '../engine/game';
 import type { GameState, PlayerId } from '../engine/types';
@@ -113,7 +114,7 @@ describe('spells (10.1-10.5)', () => {
     const bk = place(s, 'black-knight', 1, C(3, 9));
     const b = place(s, 'bloathead', 1, C(4, 9 + 2));
     s = run(s, { type: 'cast', player: 0, card: 'h0' });
-    expect(hp(s, bk.uid)).toBe(3700);        // Fire Resistance
+    expect(hp(s, bk.uid)).toBe(card('black-knight').hp);        // Fire Resistance
     expect(hp(s, b.uid)).toBe(300);
     expect(s.players[0].talent).toBe(0);
   });

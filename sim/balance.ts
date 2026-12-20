@@ -4,12 +4,13 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { ARCHETYPE_DECKS } from './archetypes';
 import { STARTERS } from '../cards/starters';
 import { runParallel } from './parallel';
+import { BALANCE_PATCH } from '../cards/balance';
 import type { Job } from './worker';
 
 const bot = process.argv[2] ?? 'greedy', per = Number(process.argv[3] ?? 500), maxMin = Number(process.argv[4] ?? 9);
 const set = process.argv[5] ?? 'passA';
 const DECKS: Record<string, string[]> = set === 'starters' ? Object.fromEntries(Object.entries(STARTERS).map(([k, d]) => [k, d.cards])) : ARCHETYPE_DECKS;
-const file = `results/${set}-${bot}.jsonl`;
+const file = `results/${set}-${bot}${BALANCE_PATCH === 'none' ? '' : '-' + BALANCE_PATCH}.jsonl`;
 const done = new Set(existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l).key) : []);
 const keys = Object.keys(DECKS).sort();
 const all: { key: string; a: string; b: string; seed: number }[] = [];

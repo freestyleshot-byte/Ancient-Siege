@@ -1,3 +1,4 @@
+import { card } from '../engine/cards';
 import { describe, expect, it } from 'vitest';
 import { apply, createGame, replay } from '../engine/game';
 import { validateDeck } from '../engine/deck';
@@ -148,7 +149,7 @@ describe('combat (9.1-9.8)', () => {
     const crow = place(s, 'crow', 1, C(3, 8));
     expect(() => apply(s, { type: 'act', player: 0, unit: k.uid, attack: { unit: crow.uid } })).toThrow();
     s = run(s, { type: 'act', player: 0, unit: h.uid, attack: { unit: crow.uid } });
-    expect(hp(s, crow.uid)).toBe(500);
+    expect(hp(s, crow.uid)).toBe(card('crow').hp! - 200);
     expect(hp(s, h.uid)).toBe(900);
     const t = battleFor(started(), 1);
     const c2 = place(t, 'crow', 1, C(3, 4));

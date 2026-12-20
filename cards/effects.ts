@@ -1,3 +1,4 @@
+import { PACK_INSTINCT_EACH } from './balance';
 // Every card's effects, expressed in the vocabulary of engine/effects.ts.
 // Stats, types and keywords come from cards.json; this file holds only behaviour.
 // Ruling references (R#, C#) are in docs/rulings.md.
@@ -316,7 +317,7 @@ export const EFFECTS: Record<string, CardEffects> = {
     { name: 'Raise the Dead', kind: 'anytime', perTurn: 1, do: [{ v: 'summon', what: { card: { kind: 'monster', filter: { types: ['Undead'], maxLevel: 2 } }, from: ['graveyard'] }, where: 'summonRow', count: 1 }] }] },
   'ossuary': { spell: {}, abilities: [{ name: 'Ossuary', kind: 'passive', fieldAura: { who: 'allies', filter: undead, mods: { maxHp: 300 } } },
     { name: 'Ossuary rites', kind: 'passive', on: 'allyDestroyed', do: [{ v: 'if', cond: { victimIs: undead }, do: [{ v: 'heal', to: { field: 'allies', filter: undead }, amount: 300 }] }] }] },
-  'pack-instinct': { spell: {}, abilities: [{ name: 'Pack Instinct', kind: 'passive', fieldAura: { who: 'allies', filter: { types: ['Beast', 'Insect'] }, mods: { atk: { per: 'adjacentBeastInsectAllies', each: 200 } } } }] },
+  'pack-instinct': { spell: {}, abilities: [{ name: 'Pack Instinct', kind: 'passive', fieldAura: { who: 'allies', filter: { types: ['Beast', 'Insect'] }, mods: { atk: { per: 'adjacentBeastInsectAllies', each: PACK_INSTINCT_EACH } } } }] },
 
   // ------------------------------------------------------------------ Traps
   'core-crystal': { spell: {}, abilities: [{ handled: true, name: 'Core Crystal', kind: 'passive', do: [
