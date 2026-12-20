@@ -1,0 +1,31 @@
+// IMAGE SLOTS. Each slot is one picture the UI can show. `src` is null until the Gemini art is in;
+// the UI then falls back to plain shapes and text. Sizes are the pixel size to deliver (2x for phones).
+export interface Slot { src: string | null; size: string; use: string }
+
+export const ASSETS: Record<string, Slot> = {
+  'bg/menu':        { src: null, size: '1170x2532', use: 'Title / deck select screen background' },
+  'bg/board':       { src: null, size: '1170x2532', use: 'Behind the 5x18 board during a duel' },
+  'tile/plain':     { src: null, size: '256x128', use: 'Normal playfield cell' },
+  'tile/home':      { src: null, size: '256x128', use: 'Home rows (behind each Ancient)' },
+  'tile/bridge':    { src: null, size: '256x128', use: 'Bridge cell, columns 1/3/5 in the middle' },
+  'tile/lava':      { src: null, size: '256x128', use: 'Lava cell' },
+  'tile/swamp':     { src: null, size: '256x128', use: 'Swamp cell (made by effects)' },
+  'ancient/holy':   { src: null, size: '512x512', use: 'Holy Ancient on the board' },
+  'ancient/dark':   { src: null, size: '512x512', use: 'Dark Ancient on the board' },
+  'frame/common':   { src: null, size: '600x840', use: 'Card frame, Common' },
+  'frame/elite':    { src: null, size: '600x840', use: 'Card frame, Elite' },
+  'frame/hero':     { src: null, size: '600x840', use: 'Card frame, Hero' },
+  'frame/boss':     { src: null, size: '600x840', use: 'Card frame, Boss' },
+  'frame/spell':    { src: null, size: '600x840', use: 'Card frame, Spell' },
+  'frame/trap':     { src: null, size: '600x840', use: 'Card frame, Trap' },
+  'card/back':      { src: null, size: '600x840', use: 'Card back (opponent hand, deck)' },
+  'icon/atk':       { src: null, size: '96x96', use: 'Attack stat icon' },
+  'icon/hp':        { src: null, size: '96x96', use: 'HP stat icon' },
+  'icon/speed':     { src: null, size: '96x96', use: 'Speed stat icon' },
+  'icon/energy':    { src: null, size: '96x96', use: 'Energy icon' },
+  'icon/trap':      { src: null, size: '96x96', use: 'Armed trap marker' },
+  'icon/flying':    { src: null, size: '96x96', use: 'Airborne marker' },
+  // Per-card art: 'art/<card-id>' 512x512, one per card in cards/cards.json. Added as Gemini delivers them.
+};
+
+export const asset = (k: string) => ASSETS[k]?.src ?? null;
