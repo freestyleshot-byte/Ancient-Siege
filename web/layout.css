@@ -37,7 +37,7 @@ button:disabled { opacity: .4; }
 .cell .unit { background-size: contain; background-repeat: no-repeat; background-position: center; }
 .unit.ancient { font-size: 9px; justify-content: flex-end; background-color: transparent; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .hand { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--panel); min-height: 102px; }
-.card { flex: 0 0 64px; height: 90px; background-color: var(--card-bg); border-radius: var(--radius); padding: 7px 7px 8px; font-size: 9px; display: flex; flex-direction: column; justify-content: space-between; background-size: 100% 100%, 84% 50%; background-position: center, 50% 18%; background-repeat: no-repeat; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.card { flex: 0 0 64px; height: 90px; background-color: var(--card-bg); border-radius: var(--radius); padding: 7px 7px 8px; font-size: 9px; display: flex; flex-direction: column; justify-content: space-between; background-size: 100% 100%, 76% 48%; background-position: center, 50% 18%; background-repeat: no-repeat; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .card.sel { outline: 2px solid var(--hl-select); }
 .card.dim { opacity: .5; }
 .card .cost { font-weight: 700; }

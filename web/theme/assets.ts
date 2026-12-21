@@ -48,5 +48,11 @@ export const ASSETS: Record<string, Slot> = {
   'icon/ranged':    { src: iconRanged, size: '96x96', use: 'Ranged attacker marker (Gemini, 2026-12-20)' },
   // Per-card art: 'art/<card-id>' 512x512, one per card in cards/cards.json. Added as Gemini delivers them.
 };
+// Every file in img/art/ named <card-id>.webp becomes slot art/<card-id> (step 4, Gemini card art).
+const ART = import.meta.glob('./img/art/*.webp', { eager: true, import: 'default' }) as Record<string, string>;
+for (const [path, src] of Object.entries(ART)) {
+  const id = path.split('/').pop()!.replace('.webp', '');
+  ASSETS['art/' + id] = { src, size: '512x512', use: 'Card art (Gemini)' };
+}
 
 export const asset = (k: string) => ASSETS[k]?.src ?? null;
