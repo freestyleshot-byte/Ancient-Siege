@@ -1,5 +1,5 @@
 // The three starting decks (brief: equal strength, different decks, 40 named cards, legal under rule 3.2).
-// PROVISIONAL for step 1: final lists ship in step 3, after Minh confirms the card list and step 2 balances them.
+// Fix 5 (2026-12-21): rebuilt for patch 9 + 12000-HP Ancients. Positional 53/49/48%, archetype 53/50/48% (legion/vanguard/dragonfire). Final lists still ship in step 3.
 const x = (id: string, n = 1) => Array(n).fill(id) as string[];
 
 export const STARTERS: Record<string, { name: string; theme: string; cards: string[] }> = {
@@ -7,11 +7,11 @@ export const STARTERS: Record<string, { name: string; theme: string; cards: stri
     name: 'Holy Vanguard', theme: 'Humans, Priests and Warriors that heal and hold the bridges',
     cards: [
       ...x('executioner-johann'), ...x('knight-mordred'),                                   // 2 Boss
-      ...x('stone-guardian'), ...x('titanium-demon'), ...x('solena-dawn-chaplain'),           // 3 Elite
+      ...x('stone-guardian'), ...x('sister-agnes'), ...x('solena-dawn-chaplain'),           // 3 Elite
       ...x('paladin-rolan'), ...x('john-the-rock'), ...x('lila-pureheart'),                 // 3 Hero
       ...x('ambush'), ...x('net-of-thorns'), ...x('toll-of-the-bridge'),                    // 3 Trap
-      ...x('cleric-of-dawn', 2), ...x('barrier-specialist', 2), ...x('templar-of-the-gods', 5), ...x('knight-of-the-white-church', 5),
-      ...x('tower-knight', 2), ...x('halberdier', 2), ...x('flame-dancer', 3),
+      ...x('cleric-of-dawn', 3), ...x('barrier-specialist', 3), ...x('templar-of-the-gods', 5), ...x('knight-of-the-white-church', 5),
+      ...x('tower-knight', 2), ...x('serpent-priest', 3),
       ...x('great-heal', 3), ...x('divine-blessing', 2), ...x('eagle-shield', 2), ...x('walk-of-peace', 1),
     ],
   },
