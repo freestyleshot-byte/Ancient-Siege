@@ -33,13 +33,24 @@ export function unitActions(s: GameState, uid: string): Action[] {
       out.push({ type: 'act', player: u.owner, unit: uid, path, land });
       for (const t of attackTargets(tmp, uid, end)) out.push({ type: 'act', player: u.owner, unit: uid, path, land, attack: t });
       const pu = tmp.units.find((x) => x.uid === uid)!;
-      const names = [...abilitiesOf(pu), ...equipAbilities(tmp, pu).map((x) => x.ability)].filter((a) => a.kind === 'active').map((a) => a.name);
-      for (const name of names) for (const aim of aims(tmp, pu.owner, end)) {
+      const actives = [...abilitiesOf(pu), ...equipAbilities(tmp, pu).map((x) => x.ability)].filter((a) => a.kind === 'active');
+      for (const { name, target } of actives) for (const aim of aims(tmp, pu.owner, end).filter((x) => aimFits(target, x))) {
         if (!abilityBlock(tmp, pu, name, aim, 'active')) out.push({ type: 'act', player: u.owner, unit: uid, path, land, ability: name, aim });
       }
     }
   }
   return out;
+}
+
+/** Drop aims an ability cannot use: a 'none' ability takes no aim, a unit ability only unit aims, and so on. */
+function aimFits(target: string | undefined, aim: Aim | undefined): boolean {
+  switch (target) {
+    case 'none': return !aim;
+    case 'enemyUnit': case 'allyUnit': case 'anyUnit': return !!aim?.unit;
+    case 'cell': return !!aim?.cell;
+    case 'direction': return !!aim?.dir;
+    default: return true;
+  }
 }
 
 /** Candidate aims for an ability or spell: no aim, every unit, cells and directions near `from`. */

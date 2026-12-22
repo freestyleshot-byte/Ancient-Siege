@@ -5,6 +5,7 @@ import { apply, createGame, trapSetBlock } from '../engine/game';
 import { legalActions as rawLegal, defaultTrapCells } from '../engine/legal';
 const legalActions = (s: GameState): Action[] => { try { return rawLegal(s); } catch { return []; } };
 import { card, CARDS } from '../engine/cards';
+import { EFFECTS } from '../cards/effects';
 import { ancientCell, isBridge, isLava, onOwnHalf, eq, key, BRIDGE_COLS } from '../engine/board';
 import { randInt } from '../engine/rng';
 import type { Action, Aim, Cell, GameEvent, GameState, PlayerId, Target, Unit } from '../engine/types';
@@ -335,6 +336,7 @@ function render() {
     const el = h('div', { class: cls, 'data-k': k, style: `grid-column:${sx(r)};grid-row:${sy(c)};${bgImg(tile)}` });
     el.addEventListener('click', () => tapCell(cell, el));
     if (hk) { el.addEventListener('mouseenter', (e) => hoverCell(cell, e)); el.addEventListener('mouseleave', clearHover); }
+    else if (ui.sel) { el.addEventListener('mouseenter', () => hoverIllegal(cell)); el.addEventListener('mouseleave', clearHover); }
     if (myTraps.has(k)) el.append(h('div', { class: 'trapmark', title: 'Your trap (face down)' }));
     if (enemyRevealed.has(k)) el.append(h('div', { class: 'trapmark used', title: 'Sprung enemy trap' }));
     if (s.corpses[k]) el.append(h('div', { class: 'corpse', title: 'Corpse (does not block movement)' }));
@@ -359,7 +361,7 @@ function render() {
   // bridge banners: who holds each bridge (11.2)
   BRIDGE_COLS.forEach((bc, i) => {
     const holder = me.bridges[i] ? 'mine' : ai.bridges[i] ? 'enemy' : 'none';
-    for (const r of [8, 11]) board.append(h('div', { class: `banner ${holder}`, style: `grid-column:${sx(r)};grid-row:${sy(bc)}`, title: holder === 'none' ? 'Bridge: nobody holds it' : holder === 'mine' ? 'Bridge: yours' : 'Bridge: enemy holds it' }));
+    for (const r of [8, 11]) board.append(h('div', { class: `banner ${holder}`, 'data-bridge': String(i), style: `grid-column:${sx(r)};grid-row:${sy(bc)}`, title: holder === 'none' ? 'Bridge: nobody holds it' : holder === 'mine' ? 'Bridge: yours' : 'Bridge: enemy holds it' }));
   });
   wrap.append(board);
   app.append(wrap);
@@ -391,7 +393,7 @@ function render() {
     const committed = ui.sel.kind === 'unit' && ui.picks.length > 0;
     app.append(h('div', { class: 'choices' },
       h('div', { class: 'ch-title' }, ui.sel.kind === 'unit' ? (hl.size ? 'Attack: click a red outline. Or choose:' : 'What does this unit do?') : 'Choose'),
-      ...done.slice(0, 24).map((a) => h('button', { class: a.type === 'act' && a.attack ? 'atk' : '', onclick: () => doAct(a) }, actIcon(a) + ' ' + label(s, a))),
+      ...done.slice(0, 24).map((a) => h('button', { class: a.type === 'act' && a.attack ? 'atk' : '', onclick: () => doAct(a), onmouseenter: () => { clearHover(); if (effectOf(s, a)) paintFootprint(footprint(s, a), false); }, onmouseleave: clearHover }, actIcon(a) + ' ' + label(s, a))),
       committed ? h('small', {}, 'The move is part of the same action (5.2): it happens together with what you pick here.') : null,
       h('button', { class: 'ghost', onclick: cancel }, 'Back (Esc)')));
   }
@@ -414,7 +416,7 @@ function primer() {
 }
 function hud(s: GameState, p: PlayerId, mine: boolean) {
   const ps = s.players[p];
-  const pips = h('span', { class: 'pips', title: `Energy ${ps.energy} of ${ps.energyCap}` },
+  const pips = h('span', { class: 'pips', 'data-pips': mine ? 'me' : 'enemy', title: `Energy ${ps.energy} of ${ps.energyCap}` },
     ...Array.from({ length: ps.energyCap }, (_, i) => h('i', { class: i < ps.energy ? 'on' : '' })));
   const hand = typeof ps.hand === 'number' ? ps.hand : ps.hand.length;
   const deck = typeof ps.deck === 'number' ? ps.deck : ps.deck.length;
@@ -466,7 +468,7 @@ function handRow(s: GameState) {
     hand.append(h('div', {
       class: `card ${d.kind === 'monster' ? d.cls : d.kind}${sel ? ' sel' : ''}${ok || s.active !== ME ? '' : ' dim'}`,
       style: bgImg(d.kind === 'monster' ? 'frame/' + d.cls : 'frame/' + d.kind),
-      onmouseenter: (e: MouseEvent) => showTip(e, `${d.name}${why ? ' \u2014 ' + why : ''}`), onmouseleave: hideTip,
+      onmouseenter: (e: MouseEvent) => { showTip(e, `${d.name}${d.kind === 'monster' ? ` \u00b7 costs ${d.level} Energy` : ''}${why ? ' \u2014 ' + why : ''}`); if (d.kind === 'monster') previewCost(d.level ?? 0); }, onmouseleave: () => { hideTip(); previewCost(0); },
       onclick: () => { ui.inspect = { cardId: d.id }; const same = me.hand.find((x) => x.cardId === ci.cardId && playable.has(x.uid)); ui.sel = same && s.active === ME ? { kind: 'hand', id: same.uid } : null; ui.picks = []; render(); },
     },
       h('div', { class: 'c-art', style: bgImg('art/' + d.id) }),
@@ -596,6 +598,9 @@ function hoverCell(c: Cell, e: MouseEvent) {
   // path: the shortest move that ends here
   const moves = acts.filter((a): a is Extract<Action, { type: 'act' }> => a.type === 'act' && i === 0 && !!a.path?.length).sort((a, b) => a.path!.length - b.path!.length);
   if (moves.length) moves[0].path!.forEach((p, n) => { const el = cellEl(p); if (el) { el.classList.add('path'); el.style.setProperty('--step', String(n)); if (n === moves[0].path!.length - 1) el.classList.add('path-end'); } });
+  // effect footprint: the area the effect would cover if aimed here
+  const eff = acts.find((a) => effectOf(s, a) && (i > 0 || a.type !== 'act') && keyCells(s, a).length === i + 1);
+  if (eff) paintFootprint(footprint(s, eff), false);
   // attack preview: simulate it (the engine is pure, so this changes nothing)
   const atk = acts.find((a) => a.type === 'act' && a.attack && keyCells(s, a).length === i + 1);
   if (atk) {
@@ -613,6 +618,7 @@ function hoverCell(c: Cell, e: MouseEvent) {
 }
 function clearHover() {
   document.querySelectorAll('.cell.path').forEach((el) => el.classList.remove('path', 'path-end'));
+  document.querySelectorAll('.cell.fp').forEach((el) => el.classList.remove('fp', 'bad', 'centre'));
   hideTip();
 }
 
@@ -693,7 +699,28 @@ async function playTransition(before: GameState, after: GameState, events: GameE
         hitAt = t + 140 / sp;
       }
     }
-    // 4. floating numbers
+    // 4. bridges changing hands flash their banners
+    BRIDGE_COLS.forEach((_, i) => {
+      const was = before.players[ME].bridges[i] ? 1 : before.players[AI].bridges[i] ? 2 : 0;
+      const now = after.players[ME].bridges[i] ? 1 : after.players[AI].bridges[i] ? 2 : 0;
+      if (was !== now) document.querySelectorAll(`.banner[data-bridge="${i}"]`).forEach((b) => b.animate([{ filter: 'brightness(1)', transform: 'scale(1)' }, { filter: 'brightness(3)', transform: 'scale(1.5)' }, { filter: 'brightness(1)', transform: 'scale(1)' }], { duration: 300 / sp, iterations: 3, delay: t }));
+    });
+    // 5. effects: one animation per verb, tinted by the source's attribute
+    const src = events.find((e) => e.t === 'ability' || e.t === 'cast' || e.t === 'trap');
+    if (src && !atk) {
+      const srcCard = src.t === 'ability' ? (after.units.find((u) => u.uid === src.unit) ?? before.units.find((u) => u.uid === src.unit))?.cardId : String(src.cardId ?? '');
+      const tint = tintOf(srcCard);
+      const spotU = (uid: unknown) => { const u = after.units.find((x) => x.uid === uid) ?? before.units.find((x) => x.uid === uid); return u ? cellEl(u.pos) : null; };
+      if (src.t === 'ability') { const c = spotU(src.unit); if (c) fx(c, 'cast', tint, t); }
+      for (const e of events) {
+        const at = e.t === 'terrain' ? cellEl(e.at as Cell) : spotU(e.unit);
+        if (!at) continue;
+        const kind = e.t === 'damage' ? 'burst' : e.t === 'heal' ? 'heal' : e.t === 'status' || e.t === 'pinned' ? 'chain' : e.t === 'infected' ? 'poison' : e.t === 'modify' ? (Number(e.n) >= 0 ? 'buff' : 'debuff') : e.t === 'terrain' ? 'terrain' : null;
+        if (kind) fx(at, kind, tint, t + 120 / sp);
+      }
+      hitAt = Math.max(hitAt, t + 200 / sp);
+    }
+    // 6. floating numbers
     let retal = false;
     const spot = (uid: unknown) => { const u = after.units.find((x) => x.uid === uid) ?? before.units.find((x) => x.uid === uid); return u ? cellEl(u.pos) : null; };
     let n = 0;
@@ -712,3 +739,85 @@ async function playTransition(before: GameState, after: GameState, events: GameE
     void board;
   }
 }
+
+
+// ---------- part 4: effect footprints, effect animations, cost preview ----------
+type Shape = { area: 'adjacent' | 'blast3' | 'blast5'; of: string } | { line: number; diagonal?: boolean } | { single: true };
+/** The ability or spell an action would use, if it uses one. */
+function effectOf(s: GameState, a: Action): { cardId: string; ab?: string } | null {
+  if (a.type === 'act' && a.ability) { const u = unitById(s, a.unit); return u ? { cardId: u.cardId, ab: a.ability } : null; }
+  if (a.type === 'use') { const u = unitById(s, a.unit); return u ? { cardId: u.cardId, ab: a.ability } : null; }
+  if (a.type === 'cast') { const c = cardOf(s, a.card); return c ? { cardId: c.cardId } : null; }
+  return null;
+}
+function shapesOf(cardId: string, ab?: string): Shape[] {
+  const e = EFFECTS[cardId]; if (!e) return [];
+  const src: unknown = ab ? e.abilities.find((x) => x.name === ab) : e.spell ?? e.abilities;
+  const out: Shape[] = [];
+  const walk = (o: unknown) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    const r = o as Record<string, unknown>;
+    if (typeof r.area === 'string' && typeof r.of === 'string' && typeof r.who === 'string') out.push({ area: r.area as 'blast3', of: r.of });
+    else if (typeof r.line === 'number' && typeof r.who === 'string') out.push({ line: r.line, diagonal: !!r.diagonal });
+    Object.values(r).forEach(walk);
+  };
+  walk(src);
+  if (!out.length) out.push({ single: true });
+  return out;
+}
+/** Cells an action's effect covers: Blast 3x3 / 5x5 around its centre, Line N from the user, or the one aimed cell. */
+function footprint(s: GameState, a: Action, aimOverride?: Cell): { cells: Cell[]; centre: Cell | null } {
+  const eff = effectOf(s, a); if (!eff) return { cells: [], centre: null };
+  const aim = (a as any).aim as Aim | undefined;
+  const actor = a.type === 'act' ? (a.path?.length ? a.path[a.path.length - 1] : unitById(s, a.unit)?.pos) : a.type === 'use' ? unitById(s, a.unit)?.pos : undefined;
+  const aimed = aimOverride ?? aimCell(s, aim, actor);
+  const cells: Cell[] = [];
+  for (const sh of shapesOf(eff.cardId, eff.ab)) {
+    if ('single' in sh) { if (aimed) cells.push(aimed); continue; }
+    if ('line' in sh) {
+      const d = aimOverride && actor ? { c: Math.sign(aimOverride.c - actor.c), r: Math.sign(aimOverride.r - actor.r) } : aim?.dir;
+      if (actor && d) for (let i = 1; i <= sh.line; i++) cells.push({ c: actor.c + d.c * i, r: actor.r + d.r * i });
+      continue;
+    }
+    const centre = sh.of === 'self' || sh.of === 'host' ? actor : aimed;
+    if (!centre) continue;
+    const rad = sh.area === 'blast5' ? 2 : 1;
+    for (let dc = -rad; dc <= rad; dc++) for (let dr = -rad; dr <= rad; dr++) cells.push({ c: centre.c + dc, r: centre.r + dr });
+  }
+  return { cells: cells.filter((c) => c.c >= 1 && c.c <= 5 && c.r >= 1 && c.r <= 18), centre: aimed };
+}
+function paintFootprint(f: { cells: Cell[]; centre: Cell | null }, bad: boolean) {
+  for (const c of f.cells) { const el = cellEl(c); if (el) el.classList.add('fp', ...(bad ? ['bad'] : [])); }
+  if (f.centre) cellEl(f.centre)?.classList.add('centre');
+}
+/** Hovering a cell the effect cannot be aimed at: show the would-be area in red. */
+function hoverIllegal(c: Cell) {
+  const s = ui.s!; if (!ui.sel || ui.anim) return;
+  clearHover();
+  const i = ui.picks.length;
+  const pending = remaining(s).find((a) => effectOf(s, a) && keyCells(s, a).length > i && (i > 0 || a.type !== 'act'));
+  if (!pending) return;
+  paintFootprint(footprint(s, pending, c), true);
+}
+const TINT: Record<string, string> = { Light: '#ffd76a', Dark: '#a46bff', Fire: '#ff7a2f', Water: '#4fb6ff', Earth: '#c99a5b', Wind: '#6fe0c8' };
+const tintOf = (cardId?: string) => { try { const d = card(cardId ?? ''); return TINT[(d as any).attribute ?? ''] ?? (d.kind === 'trap' ? '#d05ad8' : '#b48cff'); } catch { return '#b48cff'; } };
+function fx(at: Element, kind: string, tint: string, delay: number) {
+  const r = at.getBoundingClientRect();
+  const el = h('div', { class: `fx ${kind}`, style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;--tint:${tint}` });
+  if (kind === 'buff' || kind === 'debuff') el.textContent = kind === 'buff' ? '\u25B2' : '\u25BC';
+  if (kind === 'chain') el.textContent = '\u26D3';
+  setTimeout(() => { document.body.append(el); setTimeout(() => el.remove(), 900); }, delay);
+}
+/** Hovering a monster card in hand lights up the Energy pips it would spend. */
+function previewCost(n: number) {
+  const pips = [...document.querySelectorAll('.pips[data-pips="me"] i')] as HTMLElement[];
+  pips.forEach((p) => p.classList.remove('spend', 'short'));
+  if (!n) return;
+  const on = pips.filter((p) => p.classList.contains('on'));
+  if (n > on.length) { pips.slice(0, n).forEach((p) => p.classList.add('short')); return; }
+  on.slice(on.length - n).forEach((p) => p.classList.add('spend'));
+}
+
+// test hook: ?debug exposes the UI state for automated UI checks
+if (new URLSearchParams(location.search).has('debug')) (window as any).__as = { ui, render, apply, legalActions, unitById, doAct };
