@@ -292,7 +292,7 @@ function renderMenu() {
       h('input', { placeholder: 'CODE', maxlength: '5', value: ui.joinCode, style: 'width:6em;font-size:16px;text-transform:uppercase', oninput: (e: Event) => (ui.joinCode = (e.target as HTMLInputElement).value) }),
       h('button', { onclick: () => online({ t: 'join', code: ui.joinCode, deck: DECKS[ui.deck]() }) }, 'Join')),
     ui.status ? h('div', {}, ui.status) : null,
-    h('small', {}, `${CARDS.length} cards · card illustrations coming in step 4`)));
+    h('small', {}, `${CARDS.length} cards · ${CARDS.filter(c => asset('art/' + c.id)).length} illustrated so far`)));
 }
 // ---------- online (PvP) ----------
 function serverUrl() {
