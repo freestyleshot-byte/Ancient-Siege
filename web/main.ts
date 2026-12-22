@@ -36,7 +36,7 @@ const ui = {
   deck: 'vanguard', aiDeck: 'legion', level: 'normal',
   s: null as GameState | null,
   sel: null as Sel, picks: [] as Cell[],
-  inspect: null as { cardId: string; unit?: string } | null,
+  inspect: null as { cardId: string; unit?: string; enemy?: boolean } | null,
   setup: [] as Cell[], flying: false, primer: false,
   log: [] as string[], busy: false, err: '', banner: '', bannerAt: 0, lastTurnKey: '',
   confirmEnd: false, botRng: { rng: 1 },
@@ -338,7 +338,7 @@ function render() {
       const ps = s.players[p];
       if (r === (p === 0 ? 2 : 17) && ps.spells[c - 1]) {
         const sp = ps.spells[c - 1];
-        el.append(h('div', { class: `zone ${sp.faceDown && p !== ME ? 'facedown' : ''}`, style: sp.faceDown && p !== ME ? bgImg('card/back') : bgImg('art/' + sp.card.cardId), onmouseenter: (e: MouseEvent) => showTip(e, sp.faceDown && p !== ME ? 'Face-down spell' : nm(sp.card.cardId)), onmouseleave: hideTip, onclick: (e: Event) => { e.stopPropagation(); if (!(sp.faceDown && p !== ME)) { ui.inspect = { cardId: sp.card.cardId }; render(); } } }));
+        el.append(h('div', { class: `zone ${sp.faceDown && p !== ME ? 'facedown' : ''}`, style: sp.faceDown && p !== ME ? bgImg('card/back') : bgImg('art/' + sp.card.cardId), onmouseenter: (e: MouseEvent) => showTip(e, sp.faceDown && p !== ME ? 'Face-down spell' : nm(sp.card.cardId)), onmouseleave: hideTip, onclick: (e: Event) => { e.stopPropagation(); if (!(sp.faceDown && p !== ME)) { ui.inspect = { cardId: sp.card.cardId, enemy: p !== ME }; render(); } } }));
       }
       if (r === (p === 0 ? 1 : 18) && c >= 2 && c <= 4) {
         const t = ps.traps[c - 2];
@@ -370,10 +370,11 @@ function render() {
   app.append(handRow(s));
   if (ui.log.length || ui.err) app.append(h('div', { class: 'log' }, ui.err ? h('div', { class: 'err' }, '\u26A0 ' + ui.err) : null, ...ui.log.slice(0, 10).map((l) => h('div', {}, l))));
 
-  // inspector, pinned on the left
+  // inspector: your cards open on the right (your side of the board stays free), enemy cards on the left
   if (ui.inspect && !setupMine) {
     const u = ui.inspect.unit ? unitById(s, ui.inspect.unit) : undefined;
-    app.append(h('div', { class: 'inspector', onclick: (e: Event) => e.stopPropagation() }, cardPanel(ui.inspect.cardId, u), h('button', { class: 'x', onclick: () => { ui.inspect = null; render(); } }, 'Close (Esc)')));
+    const enemy = u ? u.owner !== ME : !!ui.inspect.enemy;
+    app.append(h('div', { class: `inspector ${enemy ? 'left' : 'right'}`, onclick: (e: Event) => e.stopPropagation() }, cardPanel(ui.inspect.cardId, u), h('button', { class: 'x', onclick: () => { ui.inspect = null; render(); } }, 'Close (Esc)')));
   }
   // choice popup: actions fully chosen by the clicks so far, or with no cell left to click
   const rem = remaining(s);
@@ -556,3 +557,11 @@ function online(first: object) {
 }
 setInterval(() => { if (ui.mode === 'pvp' && ui.deadline && ui.screen === 'duel' && !ui.sel && !ui.flying) render(); }, 1000);
 render();
+
+// The inspector never blocks the board: clicks pass through it, and it fades while the pointer is over it
+document.addEventListener('mousemove', (e) => {
+  const el = document.querySelector('.inspector') as HTMLElement | null;
+  if (!el) return;
+  const r = el.querySelector('.cardpanel')?.getBoundingClientRect();
+  el.classList.toggle('see-through', !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+});

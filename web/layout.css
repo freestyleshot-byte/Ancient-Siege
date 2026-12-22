@@ -125,8 +125,10 @@ input { font: inherit; font-size: 16px; width: 7em; text-transform: uppercase; p
 .cp-effect { margin-top: 3px; white-space: pre-wrap; }
 .cp-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid #1d140c; margin-top: 6px; padding-top: 4px; font-weight: 700; font-size: 14px; }
 .cp-extra { font-size: 14px; margin-top: 4px; color: #5a2b12; }
-.inspector { position: fixed; left: 12px; top: 54px; z-index: 20; max-height: calc(100dvh - 70px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-.inspector .x { align-self: flex-start; }
+.inspector { position: fixed; top: 54px; z-index: 20; max-height: calc(100dvh - 70px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.inspector { pointer-events: none; transition: opacity .15s; } .inspector .x { pointer-events: auto; } .inspector.see-through { opacity: .18; }
+.inspector.left { left: 12px; } .inspector.right { right: 12px; }
+.inspector .x { align-self: flex-start; } .inspector.right .x { align-self: flex-end; }
 .trap-stage { position: fixed; z-index: 15; right: 5vw; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; animation: slidein .35s ease-out; pointer-events: none; }
 @keyframes slidein { from { opacity: 0; transform: translate(60px, -50%); } }
 .trap-stage .bigcard { width: 300px; }
@@ -172,6 +174,7 @@ input { font: inherit; font-size: 16px; width: 7em; text-transform: uppercase; p
   @keyframes slidein { from { opacity: 0; transform: translateX(40px); } }
   .trap-stage .bigcard { width: 230px; }
   .stage-step { font-size: 14px; } .stage-hint { font-size: 14px; padding: 5px 8px; max-width: 230px; }
+  .inspector.right { right: 72px; }
   .inspector { top: 30px; max-height: calc(100dvh - 36px); }
   .choices { bottom: 8px; }
   .phase-banner { font-size: 24px; }
