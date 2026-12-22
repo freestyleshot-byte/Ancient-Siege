@@ -1,7 +1,8 @@
+import { flatDeck, fromLegacy } from '../engine/deck';
 // Hand-built archetype decks used to check the archetype-aware bot (and later, pass A of step 2).
 const x = (id: string, n: number) => Array(n).fill(id) as string[];
 
-export const ARCHETYPE_DECKS: Record<string, string[]> = {
+const LEGACY_DECKS: Record<string, string[]> = {
   crystal: [...x('crystal-dragon-malix', 1), ...x('crystal-golem', 2), ...x('crystal-winged-beast', 2), ...x('burrowing-rockworm', 1), ...x('stone-guardian', 2),
     ...x('grandmaster-merlin', 1), ...x('undead-crystal-soldier', 5), ...x('undead-crystal-mage', 5), ...x('crystal-knight', 5), ...x('smelter-golem', 3),
     ...x('phalanx', 3), ...x('crystalized-weapon', 3), ...x('crystal-soul-spear', 3), ...x('crystal-cave', 1), ...x('core-crystal', 3)],
@@ -35,3 +36,7 @@ export const ARCHETYPE_DECKS: Record<string, string[]> = {
     ...x('gravelord-nyx', 1), ...x('corruption', 2), ...x('divine-blessing', 3), ...x('ossuary', 1), ...x('bonewheels', 5),
     ...x('four-ministers', 1), ...x('black-knight', 2)],
 };
+
+/** 2026-12-22 trap-slot rule: 40 non-Trap cards + 3 Traps (flat list of 43; createGame splits by kind). */
+export const ARCHETYPE_DECKS: Record<string, string[]> = Object.fromEntries(
+  Object.entries(LEGACY_DECKS).map(([k, d]) => [k, flatDeck(fromLegacy(d))]));

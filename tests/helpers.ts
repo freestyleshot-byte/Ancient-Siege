@@ -3,9 +3,9 @@ import { apply, createGame } from '../engine/game';
 import { newUnit } from '../engine/interp';
 import type { Action, Cell, GameState, PlayerId, Unit } from '../engine/types';
 
-// A plain legal deck: 5 copies each of 8 Common monsters.
+// A plain legal deck: 5 copies each of 8 Common monsters, plus the 3-trap slot (rule 3.1, 2026-12-22).
 export const VANILLA = ['crystal-knight', 'undead-bowman', 'small-rat', 'skeleton-beast', 'bloathead', 'crow', 'halberdier', 'lava-crawler']
-  .flatMap((id) => Array(5).fill(id));
+  .flatMap((id) => Array(5).fill(id)).concat(['ambush', 'ambush', 'ambush']);
 
 export const C = (c: number, r: number): Cell => ({ c, r });
 
@@ -14,6 +14,8 @@ export function started(seed = 1, decks: [string[], string[]] = [VANILLA, VANILL
   let s = createGame({ seed, decks }).state;
   s = apply(s, { type: 'bindTraps', player: 0, cells: [C(1, 4), C(1, 5), C(1, 6)] }).state;
   s = apply(s, { type: 'bindTraps', player: 1, cells: [C(5, 15), C(5, 14), C(5, 13)] }).state;
+  // tests place their own trap cards; keep the bound cells empty so the slot's traps don't interfere
+  for (const p of s.players) for (const t of p.traps) t.card = null;
   return s;
 }
 

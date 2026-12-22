@@ -63,3 +63,11 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 ## Rule change: Ancient HP (approved by Minh 2026-12-21)
 - Ancients start at 12,000 HP (was 20,000). Last Stand triggers at 3,000 (a quarter of starting HP). Cuts the median game on the positional bot from 45 to 35 player-turns and deck-outs from 28% to 19%.
 - Fix 4 (first player skips turn-1 draw) was tried and undone at Minh's request: the first player draws as in the original rules.
+
+## Rule change: trap slot (Minh's UI brief, 2026-12-22) — update the rulebook
+- **Replaces 4.4, changes 3.1.** A deck is 40 cards with no Trap cards, plus a separate slot of exactly 3 Trap cards (43 in all).
+- The 40 is shuffled and drawn as before (35 left after the opening hand). The 3 traps are never drawn and never enter the hand.
+- At setup each player places their 3 traps, one at a time, on cells of their own half. R3 still applies (bridge / next-to-lava traps). The old "set a trap from hand in a Main Phase" action is gone.
+- Validation rejects a Trap inside the 40, a non-Trap in the slot, and a slot with other than 3 cards. Copy limits count the slot too (3 copies of one Common trap is legal).
+- Existing decks were converted by `fromLegacy` (engine/deck.ts): up to 3 of their traps form the slot (padded with copies of their own traps, or Ambush when they had none), and the 40 is refilled with extra copies of their own Commons.
+- Balance: every duel now starts with 3 armed traps at no deck cost. Treat traps as a changed class in the next balance pass.

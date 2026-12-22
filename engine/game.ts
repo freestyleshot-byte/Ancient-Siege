@@ -6,7 +6,7 @@ import {
 } from './board';
 import { card } from './cards';
 import { cloneState } from './clone';
-import { validateDeck } from './deck';
+import { toDeckList, validateDeck, type DeckList } from './deck';
 import type { Ability } from './effects';
 import {
   abilitiesOf, atkOf, def, destroyUnit, effectsOf, endPhaseUpkeep, equipAbilities, fire, getUnit, hasMod, hasStatus,
@@ -31,23 +31,26 @@ export { other, unitAt, getUnit };
 
 // ---------------------------------------------------------------- setup
 
-export interface NewGame { seed: number; decks: [string[], string[]] }
+export interface NewGame { seed: number; decks: [DeckList | string[], DeckList | string[]] }
 
 export function createGame({ seed, decks }: NewGame): Result {
-  decks.forEach((d, i) => {
+  const lists = decks.map(toDeckList);
+  lists.forEach((d, i) => {
     const errs = validateDeck(d);
     if (errs.length) throw new Error(`deck ${i} illegal: ${errs.join('; ')}`);
   });
   const h = { rng: seed >>> 0 };
   const holyTo: PlayerId = randInt(h, 2) as PlayerId;        // 1.3 / 4.1
   const mk = (p: PlayerId): PlayerState => {
-    const deck: CardInst[] = decks[p].map((cardId, i) => ({ uid: `p${p}c${i}`, cardId, owner: p }));
+    const deck: CardInst[] = lists[p].main.map((cardId, i) => ({ uid: `p${p}c${i}`, cardId, owner: p }));
+    // 3.1 / 4.4 (changed 2026-12-22): the 3 Trap cards sit in their own slot, never in the deck or hand
+    const trapCards: CardInst[] = lists[p].traps.map((cardId, i) => ({ uid: `p${p}t${i}`, cardId, owner: p }));
     shuffle(h, deck);                                          // 4.2
     return {
       ancient: p === holyTo ? 'holy-ancient' : 'dark-ancient',
       ancientHp: ANCIENT_HP, deck, hand: deck.splice(0, 5), graveyard: [], banished: [],
       energy: 0, energyCap: 8, lastStand: false, turnsTaken: 0, talent: 1, shards: 0,
-      traps: [0, 1, 2].map(() => ({ coord: null, card: null, revealed: false })),
+      traps: trapCards.map((ci) => ({ coord: null, card: ci, revealed: false })),
       bridges: [false, false, false], spellsCastThisTurn: 0, spells: [], field: null, spellsNegated: 0, energyCapBonus: 0,
     };
   };
@@ -628,9 +631,13 @@ export function apply(input: GameState, action: Action): Result {
     if (s.phase !== 'setup') fail('traps are bound at setup (4.4)');
     const ps = s.players[action.player];
     if (ps.traps[0].coord) fail('traps already bound');
-    if (action.cells.length !== 3) fail('bind exactly 3 coordinates');
-    if (new Set(action.cells.map(key)).size !== 3) fail('trap coordinates must be distinct');
-    for (const c of action.cells) if (!onOwnHalf(action.player, c)) fail(`${key(c)} is not on your half`);
+    if (action.cells.length !== 3) fail('place exactly 3 traps');
+    if (new Set(action.cells.map(key)).size !== 3) fail('each trap needs its own cell');
+    action.cells.forEach((c, i) => {
+      if (!onOwnHalf(action.player, c) || !onPlayfield(c)) fail(`${key(c)} is not on your half`);
+      const tb = ps.traps[i].card && trapSetBlock(ps.traps[i].card!.cardId, c, action.player);
+      if (tb) fail(tb);
+    });
     action.cells.forEach((c, i) => (ps.traps[i].coord = { ...c }));
     ev.push({ t: 'trapsBound', player: action.player });
     if (s.players.every((x) => x.traps[0].coord)) startTurn(s, s.first, ev);
@@ -702,21 +709,6 @@ export function apply(input: GameState, action: Action): Result {
       if (ps.field?.cardId === 'city-of-the-gods' && d.attribute === 'Light') {
         for (const x of s.units) if (x.owner === p) x.hp = Math.min(maxHpOf(s, x), x.hp + 600);
       }
-      break;
-    }
-    case 'setTrap': {
-      if (!main) fail('set traps in a Main Phase');
-      const idx = ps.hand.findIndex((c) => c.uid === action.card);
-      if (idx < 0) fail('card not in hand');
-      const ci = ps.hand[idx];
-      if (card(ci.cardId).kind !== 'trap') fail('not a trap');
-      const slot = ps.traps[action.slot];
-      if (!slot || slot.card) fail('trap cell is occupied');
-      const tb = trapSetBlock(ci.cardId, slot.coord!, p);
-      if (tb) fail(tb);
-      slot.card = ps.hand.splice(idx, 1)[0];
-      slot.revealed = false;
-      ev.push({ t: 'trapSet', player: p, slot: action.slot });
       break;
     }
     case 'flipTrap': {                                                 // R4: Core Crystal only

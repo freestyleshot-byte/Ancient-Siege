@@ -75,9 +75,6 @@ export function legalActions(s: GameState): Action[] {
       if (def.kind === 'spell') {
         for (const aim of aims(s, p)) if (!castBlock(s, p, ci, aim)) out.push({ type: 'cast', player: p, card: ci.uid, aim });
       }
-      if (def.kind === 'trap') {
-        ps.traps.forEach((t, slot) => { if (!t.card && !trapSetBlock(ci.cardId, t.coord!, p)) out.push({ type: 'setTrap', player: p, card: ci.uid, slot }); });
-      }
     }
   }
   if (s.phase === 'battle') {
@@ -102,13 +99,13 @@ export function legalActions(s: GameState): Action[] {
 }
 
 /** A default trap binding: three cells spread across your own half. */
-export function defaultTrapCells(p: PlayerId, pick: (n: number) => number): Cell[] {
+export function defaultTrapCells(p: PlayerId, pick: (n: number) => number, trapIds: (string | undefined)[] = []): Cell[] {
   const pool: Cell[] = [];
   for (let c = 1; c <= 5; c++) for (let r = 4; r <= 15; r++) if (onOwnHalf(p, { c, r })) pool.push({ c, r });
   const out: Cell[] = [];
-  while (out.length < 3) {
-    const x = pool.splice(pick(pool.length), 1)[0];
-    out.push(x);
+  for (let i = 0; i < 3; i++) {
+    const ok = pool.filter((x) => !out.some((o) => o.c === x.c && o.r === x.r) && !(trapIds[i] && trapSetBlock(trapIds[i]!, x, p)));
+    out.push(ok[pick(ok.length)]);
   }
   return out;
 }

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CARDS } from '../engine/cards';
 import { apply, createGame } from '../engine/game';
-import { validateDeck } from '../engine/deck';
+import { flatDeck, fromLegacy, validateDeck } from '../engine/deck';
 import { randomDeck } from '../sim/decks';
 import { playDuel } from '../sim/duel';
 import { harnessMove } from '../sim/harnessBot';
@@ -29,7 +29,7 @@ function deckAround(id: string, seed: number): string[] {
     const cf = CARDS.find((x) => x.id === f)!;
     if (n < LIMIT[cf.cls] && (cf.cls !== 'boss' || deck.filter((x) => CARDS.find((y) => y.id === x)!.cls === 'boss').length < 3)) deck.push(f);
   }
-  return deck;
+  return flatDeck(fromLegacy(deck));
 }
 
 describe('every card reaches play in a full duel', () => {

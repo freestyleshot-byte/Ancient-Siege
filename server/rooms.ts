@@ -119,7 +119,7 @@ export class Lobby {
     try {
       if (s.phase === 'setup') {
         for (const p of [0, 1] as PlayerId[]) if (!room.state!.players[p].traps[0].coord)
-          this.applyFor(room, { type: 'bindTraps', player: p, cells: defaultTrapCells(p, (n) => randomInt(n)) });
+          this.applyFor(room, { type: 'bindTraps', player: p, cells: defaultTrapCells(p, (n) => randomInt(n), room.state!.players[p].traps.map((t) => t.card?.cardId)) });
       } else this.applyFor(room, { type: 'endTurn', player: s.active });
     } catch { this.applyFor(room, { type: 'concede', player: s.active }); }
   }

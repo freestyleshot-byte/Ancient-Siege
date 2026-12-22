@@ -1,8 +1,9 @@
+import { createGame } from '../engine/game';
 import { card } from '../engine/cards';
 import { describe, expect, it } from 'vitest';
 import { apply } from '../engine/game';
 import type { GameState, PlayerId } from '../engine/types';
-import { battleFor, C, hp, place, run, started } from './helpers';
+import { battleFor, C, hp, place, run, started, VANILLA } from './helpers';
 
 const unit = (s: GameState, uid: string) => s.units.find((u) => u.uid === uid)!;
 function mainFor(p: PlayerId, hand: string[]): GameState {
@@ -128,9 +129,9 @@ describe('traps', () => {
     const k = place(s, 'bloathead', 0, C(5, 13));
     s = run(s, { type: 'act', player: 0, unit: k.uid, path: [C(5, 14)] });
     expect(unit(s, k.uid).statuses.find((x) => x.k === 'infection')?.n).toBe(25);
-    const t = mainFor(1, ['collapsed-span']);
-    t.players[1].traps[0].coord = C(5, 15);
-    expect(() => apply(t, { type: 'setTrap', player: 1, card: 'h0', slot: 0 })).toThrow(/Bridge/);
+    // R3 at setup: Collapsed Span must be placed on a Bridge cell
+    const g = createGame({ seed: 1, decks: [VANILLA, [...VANILLA.slice(0, 40), 'collapsed-span', 'ambush', 'ambush']] }).state;
+    expect(() => apply(g, { type: 'bindTraps', player: 1, cells: [C(2, 15), C(1, 14), C(1, 13)] })).toThrow(/Bridge/);
   });
   it('Mimic summons a 2000/2800 body next to the trapped monster', () => {
     let s = battleFor(started(1), 0);

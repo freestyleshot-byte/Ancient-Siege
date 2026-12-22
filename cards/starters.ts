@@ -1,8 +1,9 @@
+import { flatDeck, fromLegacy } from '../engine/deck';
 // The three starting decks (brief: equal strength, different decks, 40 named cards, legal under rule 3.2).
 // Fix 5 (2026-12-21): rebuilt for patch 9 + 12000-HP Ancients. Positional 53/49/48%, archetype 53/50/48% (legion/vanguard/dragonfire). Final lists still ship in step 3.
 const x = (id: string, n = 1) => Array(n).fill(id) as string[];
 
-export const STARTERS: Record<string, { name: string; theme: string; cards: string[] }> = {
+const LEGACY_STARTERS: Record<string, { name: string; theme: string; cards: string[] }> = {
   vanguard: {
     name: 'Holy Vanguard', theme: 'Humans, Priests and Warriors that heal and hold the bridges',
     cards: [
@@ -40,3 +41,7 @@ export const STARTERS: Record<string, { name: string; theme: string; cards: stri
     ],
   },
 };
+
+/** 2026-12-22 trap-slot rule: each starter keeps its 3 traps in the slot; the 3 freed deck slots take extra copies of its own cards. */
+export const STARTERS: Record<string, { name: string; theme: string; cards: string[] }> = Object.fromEntries(
+  Object.entries(LEGACY_STARTERS).map(([k, d]) => [k, { ...d, cards: flatDeck(fromLegacy(d.cards)) }]));

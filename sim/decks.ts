@@ -1,9 +1,10 @@
 import { CARDS } from '../engine/cards';
 import { randInt } from '../engine/rng';
+import { flatDeck, fromLegacy } from '../engine/deck';
 
 const LIMIT = { common: 5, elite: 2, hero: 1, boss: 1, ancient: 0 } as const;
 
-/** A random legal 40-card deck. `kinds` restricts the pool (1a has no spell effects yet). */
+/** A random legal deck: 40 non-Trap cards + 3 Traps (flat 43). `kinds` restricts the pool (1a has no spell effects yet). */
 export function randomDeck(seed: number, kinds: string[] = ['monster', 'trap']): string[] {
   const h = { rng: seed >>> 0 };
   const pool = CARDS.filter((c) => c.cls !== 'ancient' && kinds.includes(c.kind));
@@ -20,5 +21,5 @@ export function randomDeck(seed: number, kinds: string[] = ['monster', 'trap']):
     if (c.cls === 'boss') bosses++;
     deck.push(c.id);
   }
-  return deck;
+  return flatDeck(fromLegacy(deck));
 }

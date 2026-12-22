@@ -13,13 +13,11 @@ export function harnessMove(s: GameState, h: { rng: number }): Action {
   const acts = legalActions(s);
   if (s.phase === 'main1' || s.phase === 'main2') {
     const summons = acts.filter((a) => a.type === 'summon');
-    const traps = acts.filter((a) => a.type === 'setTrap');
     const talent = acts.filter((a) => a.type === 'spendTalent');
     const casts = acts.filter((a) => a.type === 'cast' || a.type === 'use');
     if (casts.length && randInt(h, 3) === 0) return casts[randInt(h, casts.length)];
     if (talent.length) return talent[0];
     if (summons.length && randInt(h, 5) > 0) return summons[randInt(h, summons.length)];
-    if (traps.length) return traps[randInt(h, traps.length)];
     return s.phase === 'main1' ? { type: 'nextPhase', player: p } : { type: 'endTurn', player: p };
   }
   // Battle: each unit takes its best-looking action; ancient hits first, then kills, then advance.

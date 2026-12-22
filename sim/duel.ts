@@ -15,7 +15,7 @@ export function playDuel(seed: number, decks: [string[], string[]], bots: [Bot, 
   const botRng = { rng: (seed ^ 0x9e3779b9) >>> 0 };
   const actions: Action[] = [];
   const push = (a: Action) => { actions.push(a); s = apply(s, a).state; };
-  for (const p of [0, 1] as PlayerId[]) push({ type: 'bindTraps', player: p, cells: defaultTrapCells(p, (n) => randInt(botRng, n)) });
+  for (const p of [0, 1] as PlayerId[]) push({ type: 'bindTraps', player: p, cells: defaultTrapCells(p, (n) => randInt(botRng, n), s.players[p].traps.map((t) => t.card?.cardId)) });
   while (s.phase !== 'over' && actions.length < maxActions) push(bots[s.active](s, botRng));
   return { winner: s.winner, reason: s.winReason, turns: s.turn, actions, final: s };
 }

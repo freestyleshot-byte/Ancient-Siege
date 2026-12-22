@@ -139,7 +139,6 @@ export type Action =
   | { type: 'bindTraps'; player: PlayerId; cells: Cell[] }
   | { type: 'summon'; player: PlayerId; card: string; at: Cell; tribute?: string; tributes?: string[]; aim?: Aim }
   | { type: 'useSpell'; player: PlayerId; card: string; ability: string; aim?: Aim }
-  | { type: 'setTrap'; player: PlayerId; card: string; slot: number }
   | { type: 'nextPhase'; player: PlayerId }
   | { type: 'act'; player: PlayerId; unit: string; path?: Cell[]; land?: boolean; attack?: Target; ability?: string; aim?: Aim }
   | { type: 'use'; player: PlayerId; unit: string; ability: string; aim?: Aim }
