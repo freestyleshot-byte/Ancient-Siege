@@ -40,6 +40,8 @@ const ui = {
   setup: [] as Cell[], flying: false, primer: false,
   log: [] as string[], busy: false, err: '', banner: '', bannerAt: 0, lastTurnKey: '',
   confirmEnd: false, botRng: { rng: 1 },
+  pendingAct: null as Action | null,
+  anim: false, speed: Number(localStorage.getItem('as-speed')) || 1,
 };
 const app = document.getElementById('app')!;
 const h = (tag: string, attrs: Record<string, any> = {}, ...kids: (Node | string | null | false | undefined)[]) => {
@@ -140,16 +142,20 @@ function startDuel() {
   render();
 }
 function doAct(a: Action, rerender = true) {
-  if (ui.mode === 'pvp') { ui.ws?.send(JSON.stringify({ t: 'act', action: a })); ui.sel = null; ui.picks = []; return render(); }
+  if (ui.anim) return;
+  if (ui.mode === 'pvp') { ui.pendingAct = a; ui.ws?.send(JSON.stringify({ t: 'act', action: a })); ui.sel = null; ui.picks = []; return render(); }
+  const before = ui.s!;
+  let events: GameEvent[] = [];
   try {
-    const before = ui.s!;
     const r = apply(before, a);
-    ui.s = r.state; ui.err = '';
+    ui.s = r.state; ui.err = ''; events = r.events;
     for (const e of r.events) { const d = describeEvent(before, e, r.state); if (d) ui.log.unshift(d); }
     ui.log = ui.log.slice(0, 12);
   } catch (e) { ui.err = String((e as Error).message ?? e); }
   ui.sel = null; ui.picks = []; ui.confirmEnd = false;
-  if (rerender) { render(); maybeBot(); }
+  if (!rerender) return;
+  render();
+  playTransition(before, ui.s!, events, a).then(() => { render(); maybeBot(); });
 }
 function maybeBot() {
   if (ui.mode === 'pvp') return;
@@ -159,7 +165,7 @@ function maybeBot() {
   setTimeout(() => {
     const a = BOT_CHOICES[ui.level].bot(ui.s!, ui.botRng);
     ui.busy = false; doAct(a);
-  }, 450);
+  }, 380 / ui.speed);
 }
 
 // ---------- selection ----------
@@ -218,6 +224,7 @@ function placeTrap(c: Cell, el: HTMLElement) {
 function tapCell(c: Cell, el: HTMLElement) {
   const s = ui.s!;
   if (s.phase === 'setup') return placeTrap(c, el);
+  if (ui.anim) return;
   const u = unitAt(s, c);
   const hl = highlights(s);
   if (ui.sel && hl.has(key(c))) {
@@ -299,7 +306,7 @@ function render() {
   const tk = `${s.turn}-${s.active}`;
   if (s.phase !== 'setup' && s.phase !== 'over' && tk !== ui.lastTurnKey) {
     ui.lastTurnKey = tk; ui.banner = s.active === ME ? `Turn ${s.turn}: your turn` : `Turn ${s.turn}: enemy turn`; ui.bannerAt = Date.now();
-    setTimeout(() => { if (Date.now() - ui.bannerAt >= 1400) { ui.banner = ''; render(); } }, 1450);
+    setTimeout(() => { if (Date.now() - ui.bannerAt >= 1400) { ui.banner = ''; if (!ui.anim) render(); } }, 1450);
   }
   const hl = setupMine ? new Map<string, 'move' | 'target'>() : highlights(s);
   const trapOk = setupMine ? trapCellsFor(s, ui.setup.length) : new Set<string>();
@@ -322,11 +329,12 @@ function render() {
     if (!home && (r === 4 || r === 15)) cls += ' summonrow';
     if (setupMine) cls += trapOk.has(k) ? ' legal' : ' excluded';
     const hk = hl.get(k);
-    if (hk) cls += hk === 'target' ? ' hl tgt' : ' hl';
+    if (hk) cls += hk === 'target' ? (unitAt(s, cell)?.owner === ME ? ' hl tgt ally' : ' hl tgt') : ' hl';
     else if (selUnit && !home && ui.picks.length === 0 && (isLava(cell) || unitAt(s, cell))) cls += ' blocked-why';
     const tile = terr === 'swamp' ? 'tile/swamp' : cls.includes(' lava') ? 'tile/lava' : cls.includes(' bridge') ? 'tile/bridge' : home ? 'tile/home' : 'tile/plain';
-    const el = h('div', { class: cls, style: `grid-column:${sx(r)};grid-row:${sy(c)};${bgImg(tile)}` });
+    const el = h('div', { class: cls, 'data-k': k, style: `grid-column:${sx(r)};grid-row:${sy(c)};${bgImg(tile)}` });
     el.addEventListener('click', () => tapCell(cell, el));
+    if (hk) { el.addEventListener('mouseenter', (e) => hoverCell(cell, e)); el.addEventListener('mouseleave', clearHover); }
     if (myTraps.has(k)) el.append(h('div', { class: 'trapmark', title: 'Your trap (face down)' }));
     if (enemyRevealed.has(k)) el.append(h('div', { class: 'trapmark used', title: 'Sprung enemy trap' }));
     if (s.corpses[k]) el.append(h('div', { class: 'corpse', title: 'Corpse (does not block movement)' }));
@@ -382,8 +390,8 @@ function render() {
   if (ui.sel && done.length && (done.length > 1 || hl.size === 0 || ui.picks.length > 0)) {
     const committed = ui.sel.kind === 'unit' && ui.picks.length > 0;
     app.append(h('div', { class: 'choices' },
-      h('div', { class: 'ch-title' }, ui.sel.kind === 'unit' ? 'What does this unit do?' : 'Choose'),
-      ...done.slice(0, 24).map((a) => h('button', { class: a.type === 'act' && a.attack ? 'atk' : '', onclick: () => doAct(a) }, label(s, a))),
+      h('div', { class: 'ch-title' }, ui.sel.kind === 'unit' ? (hl.size ? 'Attack: click a red outline. Or choose:' : 'What does this unit do?') : 'Choose'),
+      ...done.slice(0, 24).map((a) => h('button', { class: a.type === 'act' && a.attack ? 'atk' : '', onclick: () => doAct(a) }, actIcon(a) + ' ' + label(s, a))),
       committed ? h('small', {}, 'The move is part of the same action (5.2): it happens together with what you pick here.') : null,
       h('button', { class: 'ghost', onclick: cancel }, 'Back (Esc)')));
   }
@@ -423,6 +431,7 @@ function hud(s: GameState, p: PlayerId, mine: boolean) {
 function controls(s: GameState) {
   const row = h('div', { class: 'controls' });
   if (s.phase === 'over' || s.phase === 'setup') return row;
+  row.append(h('button', { class: 'ghost speed', title: 'Battle speed: how fast units walk and fight', onclick: () => { ui.speed = ui.speed >= 4 ? 1 : ui.speed * 2; localStorage.setItem('as-speed', String(ui.speed)); render(); } }, `Speed ${ui.speed}\u00d7`));
   if (s.active !== ME) { row.append(h('b', {}, ui.mode === 'pvp' ? "Opponent's turn" : "Enemy's turn")); return row; }
   const legal = legalActions(s);
   row.append(h('b', { class: 'phase' }, phaseName(s.phase)));
@@ -432,7 +441,7 @@ function controls(s: GameState) {
     if (left) row.append(h('button', { class: 'ghost', onclick: cycleUnit }, 'Next unit (Tab)'));
   }
   const next = legal.find((a) => a.type === 'nextPhase'); const end = legal.find((a) => a.type === 'endTurn');
-  for (const a of legal.filter((x) => x.type === 'use' && !ui.sel)) row.append(h('button', { onclick: () => { ui.sel = { kind: 'unit', id: (a as any).unit }; render(); } }, `${nm(unitById(s, (a as any).unit)?.cardId ?? '')}: ${(a as any).ability}`));
+  for (const a of legal.filter((x, i, all) => x.type === 'use' && !ui.sel && all.findIndex((y) => y.type === 'use' && y.unit === x.unit && y.ability === x.ability) === i)) row.append(h('button', { onclick: () => { ui.sel = { kind: 'unit', id: (a as any).unit }; render(); } }, `${nm(unitById(s, (a as any).unit)?.cardId ?? '')}: ${(a as any).ability}`));
   for (const a of legal.filter((x) => x.type === 'spendTalent' && !ui.sel)) row.append(h('button', { class: 'talent', onclick: () => doAct(a) }, `Unlock Talent: ${nm(unitById(s, (a as any).unit)?.cardId ?? '')}`));
   const nextLabel = s.phase === 'main1' ? 'To Battle Phase' : s.phase === 'battle' ? 'To Main Phase 2' : 'Next phase';
   row.append(next ? h('button', { onclick: () => doAct(next) }, nextLabel) : h('button', { disabled: true, title: 'No later phase this turn' }, nextLabel));
@@ -489,8 +498,8 @@ function unitTile(s: GameState, u: Unit, selected: boolean) {
   const pct = Math.max(0, Math.min(100, (100 * u.hp) / Math.max(1, u.maxHp)));
   const talentBadge = mine && s.players[ME].talent > 0 && d.cls === 'hero' && !u.talent ? h('span', { class: 'badge', title: 'You can spend a Talent on this Hero' }, 'T') : null;
   const el = h('div', {
-    class: `unit ${d.cls} ${mine ? 'mine' : 'enemy'}${selected ? ' sel' : ''}${acted ? ' acted' : ''}${canAct ? ' ready' : ''}`,
-    onmouseenter: (e: MouseEvent) => showTip(e, `${unitName(u)} \u00b7 ${u.atk} ATK \u00b7 ${u.hp}/${u.maxHp} HP${u.airborne ? ' \u00b7 airborne' : ''}`), onmouseleave: hideTip,
+    class: `unit ${d.cls} ${mine ? 'mine' : 'enemy'}${selected ? ' sel' : ''}${acted ? ' acted' : ''}${canAct ? ' ready' : ''}`, 'data-uid': u.uid,
+    onmouseenter: (e: MouseEvent) => (e.currentTarget as HTMLElement).parentElement?.classList.contains('tgt') ? undefined : showTip(e, `${unitName(u)} \u00b7 ${u.atk} ATK \u00b7 ${u.hp}/${u.maxHp} HP${u.airborne ? ' \u00b7 airborne' : ''}`), onmouseleave: hideTip,
   },
     h('div', { class: 'base' }),
     h('div', { class: 'aura' }),
@@ -504,7 +513,7 @@ function unitTile(s: GameState, u: Unit, selected: boolean) {
 function ancientTile(s: GameState, p: PlayerId, targetable: boolean) {
   const ps = s.players[p];
   const art = asset(ps.ancient === 'holy-ancient' ? 'ancient/holy' : 'ancient/dark');
-  return h('div', { class: `ancient ${p === ME ? 'mine' : 'enemy'}${targetable ? ' target' : ''}`, title: `${p === ME ? 'Your' : 'Enemy'} Ancient: ${ps.ancientHp} HP. Can only be attacked from within 2 cells (9.4).` },
+  return h('div', { class: `ancient ${p === ME ? 'mine' : 'enemy'}${targetable ? ' target' : ''}`, 'data-ancient': String(p), title: `${p === ME ? 'Your' : 'Enemy'} Ancient: ${ps.ancientHp} HP. Can only be attacked from within 2 cells (9.4).` },
     art ? h('img', { src: art, alt: '' }) : null, h('span', {}, String(ps.ancientHp)));
 }
 const phaseName = (p: string) => ({ main1: 'Main Phase 1', battle: 'Battle Phase', main2: 'Main Phase 2' } as Record<string, string>)[p] ?? p;
@@ -548,14 +557,18 @@ function online(first: object) {
     if (m.t === 'opponentLeft') ui.log.unshift('Opponent disconnected.');
     if (m.t === 'state') {
       if (ui.screen !== 'duel') { ui.screen = 'duel'; ui.mode = 'pvp'; ui.setup = []; ui.sel = null; ui.picks = []; ui.log = [`Room ${ui.code}.`]; ui.primer = !localStorage.getItem('as-primer-seen'); }
+      const prev = ui.s; const mine = ui.pendingAct; ui.pendingAct = null;
       ui.s = m.view; ui.deadline = m.deadline; ui.err = '';
-      for (const e of m.events) { const d = describeEvent(ui.s!, e); if (d) ui.log.unshift(d); }
+      for (const e of m.events) { const d = describeEvent(prev ?? ui.s!, e, ui.s!); if (d) ui.log.unshift(d); }
       ui.log = ui.log.slice(0, 12);
+      render();
+      if (prev && prev.phase !== 'setup') playTransition(prev, ui.s!, m.events, mine ?? undefined).then(render);
+      return;
     }
     render();
   };
 }
-setInterval(() => { if (ui.mode === 'pvp' && ui.deadline && ui.screen === 'duel' && !ui.sel && !ui.flying) render(); }, 1000);
+setInterval(() => { if (ui.mode === 'pvp' && ui.deadline && ui.screen === 'duel' && !ui.sel && !ui.flying && !ui.anim) render(); }, 1000);
 render();
 
 // The inspector never blocks the board: clicks pass through it, and it fades while the pointer is over it
@@ -565,3 +578,137 @@ document.addEventListener('mousemove', (e) => {
   const r = el.querySelector('.cardpanel')?.getBoundingClientRect();
   el.classList.toggle('see-through', !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
 });
+
+
+// ---------- part 3: moving and acting ----------
+const actIcon = (a: Action) => a.type === 'act' ? (a.attack ? '\u2694' : a.ability ? '\u2726' : a.land ? '\u2B07' : '\u2713') : a.type === 'use' ? '\u2726' : a.type === 'summon' ? '\u2605' : a.type === 'cast' ? '\u2726' : '';
+const cellEl = (c: Cell) => document.querySelector(`.cell[data-k="${key(c)}"]`) as HTMLElement | null;
+const centre = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Hover a highlighted cell: draw the walking path, or preview the damage of an attack. */
+function hoverCell(c: Cell, e: MouseEvent) {
+  const s = ui.s!; if (!ui.sel || ui.anim) return;
+  clearHover();
+  const i = ui.picks.length;
+  const acts = remaining(s).filter((a) => { const k = keyCells(s, a); return k[i] && eq(k[i], c); });
+  // path: the shortest move that ends here
+  const moves = acts.filter((a): a is Extract<Action, { type: 'act' }> => a.type === 'act' && i === 0 && !!a.path?.length).sort((a, b) => a.path!.length - b.path!.length);
+  if (moves.length) moves[0].path!.forEach((p, n) => { const el = cellEl(p); if (el) { el.classList.add('path'); el.style.setProperty('--step', String(n)); if (n === moves[0].path!.length - 1) el.classList.add('path-end'); } });
+  // attack preview: simulate it (the engine is pure, so this changes nothing)
+  const atk = acts.find((a) => a.type === 'act' && a.attack && keyCells(s, a).length === i + 1);
+  if (atk) {
+    try {
+      const r = apply(s, atk); let dealt = 0, back = 0, toAnc = 0, retal = false;
+      for (const ev of r.events) {
+        if (ev.t === 'retaliate') retal = true;
+        else if (ev.t === 'damage') { if (retal && ev.unit === (atk as any).unit) back += Number(ev.amount); else dealt += Number(ev.amount); }
+        else if (ev.t === 'ancientDamage') toAnc += Number(ev.amount);
+      }
+      const kills = r.events.some((ev) => ev.t === 'destroyed' && ev.unit !== (atk as any).unit);
+      showTip(e, `Attack: deal ${dealt + toAnc}${kills ? ' (destroys it)' : ''}${back ? ` \u00b7 takes ${back} back (retaliation, 9.6)` : ''}`);
+    } catch { /* preview only */ }
+  }
+}
+function clearHover() {
+  document.querySelectorAll('.cell.path').forEach((el) => el.classList.remove('path', 'path-end'));
+  hideTip();
+}
+
+function floatText(at: Element, text: string, cls: string, delay: number) {
+  const p = centre(at);
+  const el = h('div', { class: `float ${cls}`, style: `left:${p.x}px;top:${p.y}px` }, text);
+  setTimeout(() => {
+    document.body.append(el);
+    el.animate([{ transform: 'translate(-50%,-30%) scale(.7)', opacity: 0 }, { transform: 'translate(-50%,-90%) scale(1.15)', opacity: 1, offset: 0.2 }, { transform: 'translate(-50%,-190%) scale(1)', opacity: 0 }], { duration: 1000, easing: 'ease-out' }).onfinish = () => el.remove();
+  }, delay);
+}
+
+/**
+ * Animate the change from `before` to `after` on the freshly rendered board (already showing `after`):
+ * walking along the action's path (80-120 ms a cell), lunges for attacks, floating damage numbers,
+ * fades for units removed and flashes for units moved by effects. Input waits until it ends (never > ~1.5 s).
+ */
+async function playTransition(before: GameState, after: GameState, events: GameEvent[], a?: Action) {
+  if (reduced() || before.phase === 'setup') return;
+  ui.anim = true;
+  const sp = ui.speed;
+  let t = 0; // ms until the main movement ends
+  const actor = a && a.type === 'act' ? a.unit : null;
+  const anims: Promise<unknown>[] = [];
+  const board = document.querySelector('.board') as HTMLElement | null;
+  try {
+    // 1. movement
+    for (const u of after.units) {
+      const old = before.units.find((x) => x.uid === u.uid);
+      const el = document.querySelector(`.unit[data-uid="${u.uid}"]`) as HTMLElement | null;
+      const dest = cellEl(u.pos); if (!el || !dest) continue;
+      if (!old) { // new arrival: summoned or special-summoned
+        anims.push(el.animate([{ transform: 'scale(.2) translateY(-40%)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 380 / sp, easing: 'ease-out' }).finished);
+        continue;
+      }
+      if (eq(old.pos, u.pos)) continue;
+      const d = centre(dest);
+      const path = actor === u.uid && a && a.type === 'act' && a.path?.length ? [old.pos, ...a.path] : null;
+      if (path) {
+        const per = Math.max(80, Math.min(120, 1000 / path.length)) / sp;
+        const frames = path.map((p) => { const e2 = cellEl(p); const q = e2 ? centre(e2) : d; return { transform: `translate(${q.x - d.x}px,${q.y - d.y}px)` }; });
+        el.style.zIndex = '6';
+        const an = el.animate(frames, { duration: per * (path.length - 1), easing: 'linear' });
+        anims.push(an.finished.then(() => { el.style.zIndex = ''; }));
+        t = Math.max(t, per * (path.length - 1));
+      } else { // moved by an effect: fade out at the old cell, flash in at the new one
+        const o = cellEl(old.pos);
+        if (o) { const g = unitTile(before, old, false); g.classList.add('ghost'); o.append(g); g.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.6)' }], { duration: 320 / sp }).onfinish = () => g.remove(); }
+        anims.push(el.animate([{ opacity: 0, filter: 'brightness(3)' }, { opacity: 1, filter: 'brightness(2)', offset: .5 }, { opacity: 1, filter: 'none' }], { duration: 420 / sp }).finished);
+        t = Math.max(t, 200 / sp);
+      }
+    }
+    // 2. units removed: fade where they stood
+    for (const old of before.units) if (!after.units.some((x) => x.uid === old.uid)) {
+      const o = cellEl(old.pos); if (!o) continue;
+      const g = unitTile(before, old, false); g.classList.add('ghost'); o.append(g);
+      g.animate([{ opacity: 1, filter: 'none' }, { opacity: 1, filter: 'grayscale(1) brightness(2)', offset: .3 }, { opacity: 0, transform: 'scale(.5) rotate(-12deg)', filter: 'grayscale(1)' }], { duration: 650 / sp, delay: t + 160 / sp, fill: 'backwards' }).onfinish = () => g.remove();
+    }
+    // 3. attack lunge (after the walk), then the hit
+    const atk = events.find((e) => e.t === 'attack');
+    let hitAt = t;
+    if (atk) {
+      const au = after.units.find((u) => u.uid === atk.unit) ?? before.units.find((u) => u.uid === atk.unit);
+      const ael = document.querySelector(`.unit[data-uid="${String(atk.unit)}"]`) as HTMLElement | null ?? (au ? cellEl(au.pos) : null);
+      const tg = atk.target as Target;
+      const tEl = 'unit' in tg ? (() => { const tu = after.units.find((u) => u.uid === tg.unit) ?? before.units.find((u) => u.uid === tg.unit); return tu ? cellEl(tu.pos) : null; })() : document.querySelector(`.ancient[data-ancient="${tg.ancient}"]`);
+      if (ael && tEl && au) {
+        const from = cellEl(au.pos)!; const A = centre(from), B = centre(tEl);
+        const dx = (B.x - A.x) * 0.35, dy = (B.y - A.y) * 0.35;
+        const ranged = card(au.cardId).attack === 'ranged';
+        if (ranged) { // a bolt flies to the target
+          const bolt = h('div', { class: 'bolt', style: `left:${A.x}px;top:${A.y}px` }); document.body.append(bolt);
+          bolt.animate([{ transform: 'translate(-50%,-50%)', opacity: 0 }, { opacity: 1, offset: .1 }, { transform: `translate(calc(-50% + ${B.x - A.x}px), calc(-50% + ${B.y - A.y}px))`, opacity: 1 }], { duration: 260 / sp, delay: t, easing: 'ease-in', fill: 'backwards' }).onfinish = () => bolt.remove();
+        } else {
+          anims.push(ael.animate([{ transform: 'none' }, { transform: `translate(${dx}px,${dy}px) scale(1.08)`, offset: .45 }, { transform: 'none' }], { duration: 300 / sp, delay: t, easing: 'ease-in-out' }).finished);
+        }
+        tEl.animate([{ filter: 'none' }, { filter: 'brightness(2.2) saturate(.3)', offset: .3 }, { filter: 'none' }], { duration: 260 / sp, delay: t + 140 / sp });
+        hitAt = t + 140 / sp;
+      }
+    }
+    // 4. floating numbers
+    let retal = false;
+    const spot = (uid: unknown) => { const u = after.units.find((x) => x.uid === uid) ?? before.units.find((x) => x.uid === uid); return u ? cellEl(u.pos) : null; };
+    let n = 0;
+    for (const e of events) {
+      if (e.t === 'retaliate') { retal = true; const r = spot(e.unit), tg = spot(e.target); if (r && tg) { const A = centre(r), B = centre(tg); r.animate([{ transform: 'none' }, { transform: `translate(${(B.x - A.x) * .25}px,${(B.y - A.y) * .25}px)`, offset: .5 }, { transform: 'none' }], { duration: 240 / sp, delay: hitAt + 200 / sp }); } continue; }
+      const delay = hitAt + (retal ? 320 : 0) / sp + n * 60;
+      if (e.t === 'damage') { const el = spot(e.unit); if (el) { floatText(el, `-${e.amount}`, retal && actor && e.unit === actor ? 'retal' : 'dmg', delay); n++; } }
+      else if (e.t === 'heal') { const el = spot(e.unit); if (el) { floatText(el, `+${e.amount}`, 'heal', delay); n++; } }
+      else if (e.t === 'ancientDamage') { const el = document.querySelector(`.ancient[data-ancient="${e.player}"]`); if (el) { floatText(el, `-${e.amount}`, 'dmg big', delay); n++; } }
+    }
+    const end = Math.min(1500, Math.max(t, hitAt + (atk ? 320 / sp : 0)));
+    await Promise.race([Promise.all(anims), wait(1600)]);
+    await wait(Math.max(0, end - t));
+  } finally {
+    ui.anim = false;
+    void board;
+  }
+}
