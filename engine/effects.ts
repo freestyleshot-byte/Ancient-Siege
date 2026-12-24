@@ -67,6 +67,7 @@ export type Verb =
   | { v: 'tribute'; what: Filter; count: number }
   | { v: 'resource'; who: 'me' | 'opponent'; talent?: number; shards?: number; energy?: number; energyCap?: number; steal?: boolean }
   | { v: 'cell'; make: 'lava' | 'swamp' | 'blocked'; at: 'chosen' | 'trapCell' | 'line'; turns?: number; range?: number }
+  | { v: 'collapse'; turns: number }                      // Collapsed Span: clears and closes a whole Bridge
   | { v: 'negate'; what: 'spells'; turns: number }
   | { v: 'reveal'; what: 'traps'; area: 'adjacent' | 'blast3'; toBoth?: boolean }
   | { v: 'later'; when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase' | 'thisEndPhase'; do: Verb[] }

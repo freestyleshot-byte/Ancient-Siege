@@ -2,13 +2,14 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { BOTS } from './bots';
 import { SEARCH_BOTS } from './search';
+import { easyBot } from './easy';
 import { harnessMove } from './harnessBot';
 import { playDuel, type Bot } from './duel';
 
 export interface Job { id: number; seed: number; decks: [string[], string[]]; bots: [string, string] }
 export interface JobResult { id: number; winner: 0 | 1 | null; reason: string | null; turns: number; first: 0 | 1; drawn: [string[], string[]]; ms: number }
 
-const ALL: Record<string, Bot> = { harness: harnessMove, ...BOTS, ...SEARCH_BOTS };
+const ALL: Record<string, Bot> = { harness: harnessMove, easy: easyBot, ...BOTS, ...SEARCH_BOTS };
 const jobs: Job[] = workerData.jobs;
 for (const j of jobs) {
   const t0 = Date.now();

@@ -82,3 +82,9 @@ sim/startcheck.ts, positional bot, 100 duels per pairing (50 per seat), 3 tuning
 - Round 1: Vanguard 22.0%, Legion 80.5%, Dragonfire 47.5%
 - Round 3 (current): Vanguard 42.5%, Legion 62.0%, Dragonfire 45.5%. Avg 42 turns, deck-outs 26/300.
 Target 45-55% not met yet: Undead keeps winning across every test so far. Carried to step 2.
+
+## Levels in the client (2026-12-25)
+- **Easy, "The Novice"** (sim/easy.ts): greedy's idea of a trade with large errors of judgement; 30% of the time it stops playing cards early and 25% it leaves a monster idle. Wins 22% against Normal (120 duels, random decks).
+- **Normal, "The Brawler"**: the greedy bot, which was Easy until now.
+- **Hard, "The Strategist"**: archetype-aware look-ahead search, unchanged.
+Energy audit (sim/energyaudit.ts): 60 greedy duels, 2,149 turns, 2,578 paid summons, no turn over budget. 150 monsters came free from card effects.

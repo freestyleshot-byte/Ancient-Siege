@@ -164,7 +164,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'plague-rat': { abilities: [infects(10)] },
   'brood-mother': { abilities: [{ name: 'Hatch', kind: 'passive', on: 'destroyed', do: [
     { v: 'summon', what: { card: 'mosquito', from: ['deck'] }, where: 'adjacent', count: 2 }] }] },
-  'skyrender': { abilities: [{ handled: true, name: 'Dive Bomb', kind: 'active', cooldown: 3, target: 'enemyUnit', do: [
+  'skyrender': { abilities: [{ handled: true, name: 'Dive Bomb', range: 3, kind: 'active', cooldown: 3, target: 'enemyUnit', do: [
     { v: 'land', to: 'self' }, { v: 'deal', to: 'target', amount: { pct: 100, of: 'self', stat: 'atk' }, noRetaliation: true }],
     notes: 'lands on an empty cell adjacent to the target' }] },
   'crow': { abilities: [] },
@@ -334,7 +334,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'net-of-thorns': { spell: {}, abilities: [{ handled: true, name: 'Net of Thorns', kind: 'passive', do: [{ v: 'land', to: 'target', grounded: 1, lavaKills: true }],
     notes: 'triggers on an airborne monster ending its move within Range 2' }] },
   'collapsed-span': { spell: { setCondition: 'bridgeCell' }, abilities: [{ name: 'Collapsed Span', kind: 'passive', do: [
-    { v: 'knockBack', to: 'target', from: 'self' }, { v: 'cell', make: 'blocked', at: 'trapCell', turns: 1 }] }] },
+    { v: 'collapse', turns: 2 }] }] },
   'undertow': { spell: { setCondition: 'nextToLava' }, abilities: [{ handled: true, name: 'Undertow', kind: 'passive', notes: 'enemy ending adjacent is pushed toward nearest lava; ground monsters pushed in are destroyed' }] },
   'toll-of-the-bridge': { spell: { setCondition: 'bridgeCellOwnSide' }, abilities: [{ name: 'Toll of the Bridge', kind: 'passive', do: [
     { v: 'restrict', to: 'target', status: 'noMove', turns: 0 }, { v: 'draw', count: 1 }] }] },

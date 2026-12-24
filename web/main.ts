@@ -11,6 +11,8 @@ import { randInt } from '../engine/rng';
 import type { Action, Aim, Cell, GameEvent, GameState, PlayerId, Target, Unit } from '../engine/types';
 type CardDef = ReturnType<typeof card>;
 import { BOTS } from '../sim/bots';
+import { easyBot } from '../sim/easy';
+import { BOT_INFO, hintFor, howToUse, LESSONS } from './howto';
 import { SEARCH_BOTS } from '../sim/search';
 import { ARCHETYPE_DECKS } from '../sim/archetypes';
 import { STARTERS } from '../cards/starters';
@@ -20,8 +22,8 @@ import { asset } from './theme/assets';
 
 let ME: PlayerId = 1, AI: PlayerId = 0; // in PvP, ME is the seat the server gave us
 const BOT_CHOICES: Record<string, { label: string; bot: Bot }> = {
-  easy: { label: 'Easy', bot: BOTS.greedy },
-  normal: { label: 'Normal', bot: SEARCH_BOTS.positional },
+  easy: { label: 'Easy', bot: easyBot },
+  normal: { label: 'Normal', bot: BOTS.greedy },
   hard: { label: 'Hard', bot: SEARCH_BOTS.archetype },
 };
 const DECKS: Record<string, () => string[]> = {
@@ -34,11 +36,11 @@ type Sel = { kind: 'hand' | 'unit'; id: string } | null;
 const ui = {
   screen: 'menu' as 'menu' | 'duel',
   mode: 'pve' as 'pve' | 'pvp', ws: null as WebSocket | null, code: '', joinCode: '', deadline: null as number | null, status: '',
-  deck: 'vanguard', aiDeck: 'legion', level: 'normal',
+  deck: 'vanguard', aiDeck: 'legion', level: 'easy',
   s: null as GameState | null,
   sel: null as Sel, picks: [] as Cell[],
   inspect: null as { cardId: string; unit?: string; enemy?: boolean } | null,
-  setup: [] as Cell[], flying: false, primer: false,
+  setup: [] as Cell[], flying: false, lesson: -1, tips: localStorage.getItem('as-tips') !== 'off',
   log: [] as string[], busy: false, err: '', banner: '', bannerAt: 0, lastTurnKey: '',
   confirmEnd: false, botRng: { rng: 1 },
   pendingAct: null as Action | null,
@@ -114,7 +116,10 @@ function describeEvent(s: GameState, e: GameEvent, after?: GameState): string | 
   const un = (id: unknown) => { const u = unitById(s, String(id)) ?? (after && unitById(after, String(id))); return u ? unitName(u) : ''; };
   switch (e.t) {
     case 'summon': return `${who(e.player)} summoned ${nm(String(e.cardId ?? ''))}`;
-    case 'specialSummon': return `${nm(String(e.cardId ?? ''))} appears`;
+    case 'specialSummon': return `${un(e.unit) || nm(String(e.cardId ?? ''))} Special Summoned (no Energy)`;
+    case 'ability': return `${un(e.unit)} uses ${e.name}`;
+    case 'collapse': return 'The Bridge collapses';
+    case 'fieldFull': return `${whose(e.player)} field is full (10 monsters)`;
     case 'cast': return `${who(e.player)} cast ${nm(String(e.cardId ?? ''))}`;
     case 'attack': return `${un(e.unit)} attacks`;
     case 'damage': return `${un(e.unit) || 'A unit'} takes ${e.amount}`;
@@ -139,7 +144,7 @@ function startDuel() {
   const ai = ui.s.players[AI];
   doAct({ type: 'bindTraps', player: AI, cells: defaultTrapCells(AI, (n) => randInt(ui.botRng, n), ai.traps.map((t) => t.card?.cardId)) }, false);
   ui.screen = 'duel'; ui.setup = []; ui.log = []; ui.sel = null; ui.picks = []; ui.inspect = null; ui.lastTurnKey = '';
-  ui.primer = !localStorage.getItem('as-primer-seen');
+  ui.lesson = localStorage.getItem('as-tutorial-seen') ? -1 : 0;
   render();
 }
 function doAct(a: Action, rerender = true) {
@@ -153,6 +158,7 @@ function doAct(a: Action, rerender = true) {
     for (const e of r.events) { const d = describeEvent(before, e, r.state); if (d) ui.log.unshift(d); }
     ui.log = ui.log.slice(0, 12);
   } catch (e) { ui.err = String((e as Error).message ?? e); }
+  if (a.type === 'summon' && a.player === ME && !ui.err) { const u = unitById(ui.s!, a.card); if (u) ui.inspect = { cardId: u.cardId, unit: u.uid }; }
   ui.sel = null; ui.picks = []; ui.confirmEnd = false;
   if (!rerender) return;
   render();
@@ -190,7 +196,22 @@ function highlights(s: GameState): Map<string, 'move' | 'target'> {
       if (!m.has(key(k[i])) || isTarget) m.set(key(k[i]), isTarget ? 'target' : 'move');
     }
   }
+  for (const k of standingTargets(s)) m.set(k, 'target');
   return m;
+}
+/** Targets the selected unit can hit from where it stands: shown and clickable at once, no need to click its own cell first. */
+function standingTargets(s: GameState): Set<string> {
+  const out = new Set<string>();
+  const u = ui.sel?.kind === 'unit' && !ui.picks.length ? unitById(s, ui.sel.id) : undefined;
+  if (!u) return out;
+  for (const a of remaining(s)) {
+    if (a.type !== 'act') continue;
+    const k = keyCells(s, a);
+    if (k.length < 2 || !eq(k[0], u.pos) || eq(k[1], u.pos)) continue;
+    const foe = unitAt(s, k[1]);
+    if (foe ? foe.owner !== ME : eq(k[1], ancientCell(AI))) out.add(key(k[1]));
+  }
+  return out;
 }
 /** Legal trap cells for the trap being placed now. */
 function trapCellsFor(s: GameState, idx: number): Set<string> {
@@ -199,7 +220,7 @@ function trapCellsFor(s: GameState, idx: number): Set<string> {
   for (let c = 1; c <= 5; c++) for (let r = 4; r <= 15; r++) {
     const cell = { c, r };
     if (!onOwnHalf(ME, cell) || ui.setup.some((x) => eq(x, cell))) continue;
-    if (isLava(cell) || (id && trapSetBlock(id, cell, ME))) continue;
+    if (isLava(cell) || (id && trapSetBlock(id, cell, ME, ui.setup.map((x, j) => ({ cardId: s.players[ME].traps[j].card?.cardId, cell: x }))))) continue;
     out.add(key(cell));
   }
   return out;
@@ -229,6 +250,7 @@ function tapCell(c: Cell, el: HTMLElement) {
   const u = unitAt(s, c);
   const hl = highlights(s);
   if (ui.sel && hl.has(key(c))) {
+    if (standingTargets(s).has(key(c))) ui.picks.push(unitById(s, ui.sel.id)!.pos);
     ui.picks.push(c);
     const rem = remaining(s);
     const done = rem.filter((a) => keyCells(s, a).length === ui.picks.length);
@@ -255,11 +277,11 @@ function cycleUnit() {
 }
 addEventListener('keydown', (e) => {
   if (ui.screen !== 'duel') return;
-  if (e.key === 'Escape') { if (ui.primer) { closePrimer(); return; } cancel(); }
+  if (e.key === 'Escape') { if (ui.lesson >= 0) { closeLessons(); return; } cancel(); }
   if (e.key === 'Tab' || e.key === ' ') { e.preventDefault(); cycleUnit(); }
 });
 addEventListener('contextmenu', (e) => { if (ui.screen === 'duel' && (ui.sel || ui.inspect)) { e.preventDefault(); cancel(); } });
-function closePrimer() { ui.primer = false; localStorage.setItem('as-primer-seen', '1'); render(); }
+function closeLessons() { ui.lesson = -1; localStorage.setItem('as-tutorial-seen', '1'); render(); }
 
 // ---------- card panel (Yu-Gi-Oh style layout, our own frame and art) ----------
 const ATTR_GLYPH: Record<string, string> = { Light: '\u2600', Dark: '\u263E', Fire: '\u2668', Water: '\u2248', Earth: '\u25C6', Wind: '\u2741' };
@@ -275,7 +297,7 @@ function cardPanel(cardId: string, u?: Unit, big = false): HTMLElement {
   const status = u ? u.statuses.map((x) => statusName(x.k) + (x.n ? ` ${x.n}%` : '') + (x.left < 99 ? ` (${x.left})` : '')) : [];
   return h('div', { class: `cardpanel ${kind}${big ? ' bigcard' : ''}` },
     h('div', { class: 'cp-name' }, h('span', {}, u?.tokenOf?.name ?? d.name), h('span', { class: 'cp-attr', title: d.attribute ?? '' }, d.attribute ? ATTR_GLYPH[d.attribute] ?? d.attribute[0] : d.kind === 'trap' ? 'T' : 'S')),
-    stars ? h('div', { class: 'cp-stars' }, stars) : h('div', { class: 'cp-stars' }, ''),
+    stars ? h('div', { class: 'cp-stars' }, stars) : null,
     h('div', { class: 'cp-art', style: bgImg('art/' + cardId) }, asset('art/' + cardId) ? null : h('span', {}, 'art coming')),
     h('div', { class: 'cp-text' },
       h('div', { class: 'cp-type' }, typeLine),
@@ -287,7 +309,7 @@ function cardPanel(cardId: string, u?: Unit, big = false): HTMLElement {
         h('span', {}, d.attack === 'ranged' ? `Ranged ${d.range ?? ''}` : d.attack === 'melee' ? 'Melee' : 'Cannot attack')) : null,
       equips.length ? h('div', { class: 'cp-extra' }, 'Equipped: ' + equips.join(', ')) : null,
       status.length ? h('div', { class: 'cp-extra' }, 'Status: ' + status.join(', ')) : null,
-      u && u.airborne ? h('div', { class: 'cp-extra' }, 'Airborne: melee attacks cannot reach it') : null));
+      u && u.airborne ? h('div', { class: 'cp-extra' }, 'Airborne: only ranged, Reach and area attacks hit it') : null));
 }
 const statusName = (k: string) => ({ infection: 'Infection', immobile: 'Immobilised', pinned: 'Immobilised', grounded: 'Grounded', mod: 'Modified', immune: 'Immune' } as Record<string, string>)[k] ?? k[0].toUpperCase() + k.slice(1);
 
@@ -299,7 +321,11 @@ const hideTip = () => (tip.style.display = 'none');
 // ---------- render ----------
 function render() {
   hideTip();
+  // keep the scroll position of the board and hand (small screens) across redraws
+  const keep = ['.board-wrap', '.hand'].map((q) => { const e = document.querySelector(q); return [q, e?.scrollLeft ?? 0, e?.scrollTop ?? 0] as const; });
+  queueMicrotask(() => { for (const [q, x, y] of keep) { const e = document.querySelector(q); if (e) { e.scrollLeft = x; e.scrollTop = y; } } });
   app.innerHTML = '';
+  app.className = '';
   if (ui.screen === 'menu') return renderMenu();
   const s = ui.s!; const me = s.players[ME], ai = s.players[AI];
   const setupMine = s.phase === 'setup' && !me.traps[0].coord;
@@ -366,25 +392,31 @@ function render() {
   wrap.append(board);
   app.append(wrap);
 
-  // trap placement stage
-  if (setupMine) {
-    const idx = ui.setup.length; const t = me.traps[idx]?.card;
-    app.append(h('div', { class: 'trap-stage' },
-      h('div', { class: 'stage-step' }, `Trap ${idx + 1} of 3`),
-      t ? cardPanel(t.cardId, undefined, true) : null,
-      h('div', { class: 'stage-hint' }, 'Choose a glowing cell on your half (left) to set this trap.')));
-  } else if (s.phase === 'setup') app.append(h('div', { class: 'toast' }, 'Waiting for the opponent to place traps\u2026'));
+  if (s.phase === 'setup' && !setupMine) app.append(h('div', { class: 'toast' }, 'Waiting for the opponent to place traps\u2026'));
 
   app.append(hud(s, ME, true));
   app.append(controls(s));
   app.append(handRow(s));
-  if (ui.log.length || ui.err) app.append(h('div', { class: 'log' }, ui.err ? h('div', { class: 'err' }, '\u26A0 ' + ui.err) : null, ...ui.log.slice(0, 10).map((l) => h('div', {}, l))));
-
-  // inspector: your cards open on the right (your side of the board stays free), enemy cards on the left
-  if (ui.inspect && !setupMine) {
-    const u = ui.inspect.unit ? unitById(s, ui.inspect.unit) : undefined;
-    const enemy = u ? u.owner !== ME : !!ui.inspect.enemy;
-    app.append(h('div', { class: `inspector ${enemy ? 'left' : 'right'}`, onclick: (e: Event) => e.stopPropagation() }, cardPanel(ui.inspect.cardId, u), h('button', { class: 'x', onclick: () => { ui.inspect = null; render(); } }, 'Close (Esc)')));
+  // right column: reserved for the card you are looking at and the log, so nothing ever covers the board
+  const side = h('div', { class: 'side' });
+  const seen = ui.inspect?.unit ? unitById(s, ui.inspect.unit) : undefined;
+  const enemyCard = seen ? seen.owner !== ME : !!ui.inspect?.enemy;
+  const close = () => { ui.inspect = null; render(); };
+  if (setupMine) {
+    const idx = ui.setup.length; const t = me.traps[idx]?.card;
+    side.append(h('div', { class: 'trap-stage' },
+      h('div', { class: 'stage-step' }, `Trap ${idx + 1} of 3`),
+      h('div', { class: 'stage-hint' }, 'Choose a glowing cell on your half (left) to set this trap.'),
+      t ? cardPanel(t.cardId, undefined, true) : null, t ? howTo(t.cardId, undefined, true) : null));
+  } else if (ui.inspect && !enemyCard) {
+    side.append(h('div', { class: 'inspector' }, cardPanel(ui.inspect.cardId, seen), howTo(ui.inspect.cardId, seen, true), h('button', { class: 'x', onclick: close }, 'Close (Esc)')));
+  } else side.append(h('div', { class: 'side-empty' }, 'Click a card or a monster to read it here.'));
+  if (setupMine || (ui.inspect && !enemyCard)) app.classList.add('side-open');
+  side.append(h('div', { class: 'log' }, ui.err ? h('div', { class: 'err' }, '\u26A0 ' + ui.err) : null, ...ui.log.slice(0, 10).map((l) => h('div', {}, l))));
+  app.append(side);
+  // enemy cards open on the left, so your own card and the enemy's can be read without losing the board
+  if (ui.inspect && enemyCard && !setupMine) {
+    app.append(h('div', { class: 'inspector left' }, cardPanel(ui.inspect.cardId, seen), howTo(ui.inspect.cardId, seen, false), h('button', { class: 'x', onclick: close }, 'Close (Esc)')));
   }
   // choice popup: actions fully chosen by the clicks so far, or with no cell left to click
   const rem = remaining(s);
@@ -401,18 +433,35 @@ function render() {
   if (s.phase === 'over') app.append(h('div', { class: 'scrim' }, h('div', { class: 'modal' },
     h('h2', {}, s.winner === ME ? 'Victory' : s.winner === AI ? 'Defeat' : 'Draw'), h('p', {}, String(s.winReason ?? '')),
     h('button', { class: 'primary', onclick: toMenu }, 'Back to menu'))));
-  if (ui.primer) app.append(primer());
+  if (ui.lesson >= 0) app.append(lessonBox());
   app.append(h('div', { class: 'rotate' }, h('div', {}, '\u21BB'), 'Turn your device sideways to play.'));
 }
 function toMenu() { ui.ws?.close(); ui.ws = null; ui.mode = 'pve'; ui.deadline = null; ui.status = ''; ME = 1; AI = 0; ui.screen = 'menu'; render(); }
-function primer() {
-  return h('div', { class: 'scrim' }, h('div', { class: 'modal primer' },
-    h('h2', {}, 'How to win'),
-    h('p', {}, 'Your Ancient stands on the left. Destroy the enemy Ancient on the right.'),
-    h('p', {}, 'Each turn you get Energy (the gold pips). Summoning a monster costs its Level in Energy.'),
-    h('p', {}, 'First you set your 3 traps, face down, on your half of the field. Then turn 1 begins.'),
-    h('p', {}, 'Click a card or a monster to read it. Tab jumps to your next unit that has not acted.'),
-    h('button', { class: 'primary', onclick: closePrimer }, 'Got it')));
+/** The tutorial: one page at a time, a ring on the part of the screen it talks about, Skip at any point. */
+function lessonBox() {
+  const l = LESSONS[ui.lesson], last = ui.lesson === LESSONS.length - 1;
+  const go = (n: number) => () => { if (n >= LESSONS.length) closeLessons(); else { ui.lesson = n; render(); } };
+  const box = h('div', { class: 'scrim lesson' });
+  const card_ = h('div', { class: 'modal' },
+    h('small', {}, `How to play \u00b7 ${ui.lesson + 1} of ${LESSONS.length}`),
+    h('h2', {}, l.title), ...l.body.map((t) => h('p', {}, t)),
+    h('div', { class: 'row' },
+      last ? null : h('button', { class: 'ghost', onclick: closeLessons }, 'Skip tutorial'),
+      h('span', { class: 'grow' }),
+      ui.lesson ? h('button', { onclick: go(ui.lesson - 1) }, 'Back') : null,
+      h('button', { class: 'primary', onclick: go(ui.lesson + 1) }, last ? (ui.screen === 'menu' ? 'Done' : 'Start playing') : 'Next')));
+  box.append(card_);
+  if (ui.screen === 'duel') requestAnimationFrame(() => {
+    if (!box.isConnected) return;
+    for (const el of l.show ? document.querySelectorAll(l.show) : []) {
+      const r = el.getBoundingClientRect(); if (!r.width) continue;
+      box.append(h('div', { class: 'ring', style: `left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px` }));
+    }
+  });
+  return box;
+}
+function howTo(cardId: string, u: Unit | undefined, mine: boolean) {
+  return h('div', { class: 'howto' }, h('b', {}, 'How to use it'), h('ul', {}, ...howToUse(cardId, { unit: u, mine }).map((t) => h('li', {}, t))));
 }
 function hud(s: GameState, p: PlayerId, mine: boolean) {
   const ps = s.players[p];
@@ -426,14 +475,21 @@ function hud(s: GameState, p: PlayerId, mine: boolean) {
     pips,
     h('span', { title: 'Talent, and Shards toward the next Talent' }, `Talent ${ps.talent} \u00b7 Shards ${ps.shards}/16`),
     h('span', {}, `Hand ${hand}`), h('span', {}, `Deck ${deck}`),
-    mine ? null : h('span', { class: 'grow' }),
+    mine ? hint(s) : h('span', { class: 'grow' }),
     mine ? null : h('span', {}, ui.busy ? 'Enemy is thinking\u2026' : ui.deadline ? `${Math.max(0, Math.ceil((ui.deadline - Date.now()) / 1000))}s` : ''),
-    mine ? null : h('button', { class: 'ghost', onclick: () => { ui.primer = true; render(); } }, 'Help'));
+    mine ? null : h('button', { class: 'ghost', onclick: () => { ui.lesson = 0; render(); } }, 'Help'));
+}
+/** The next useful step, in your own bar so it never pushes the board around. */
+function hint(s: GameState) {
+  if (!ui.tips || s.active !== ME || s.phase === 'setup' || s.phase === 'over') return null;
+  const canPlay = legalActions(s).some((a) => a.type === 'summon' || a.type === 'cast');
+  return h('span', { class: 'hint' }, hintFor(s.phase, { canPlay, left: s.phase === 'battle' ? unacted(s).length : 0, sel: !!ui.sel, picks: ui.picks.length }));
 }
 function controls(s: GameState) {
   const row = h('div', { class: 'controls' });
   if (s.phase === 'over' || s.phase === 'setup') return row;
   row.append(h('button', { class: 'ghost speed', title: 'Battle speed: how fast units walk and fight', onclick: () => { ui.speed = ui.speed >= 4 ? 1 : ui.speed * 2; localStorage.setItem('as-speed', String(ui.speed)); render(); } }, `Speed ${ui.speed}\u00d7`));
+  row.append(h('button', { class: 'ghost', title: 'Show or hide the next-step hints', onclick: () => { ui.tips = !ui.tips; localStorage.setItem('as-tips', ui.tips ? 'on' : 'off'); render(); } }, `Tips ${ui.tips ? 'on' : 'off'}`));
   if (s.active !== ME) { row.append(h('b', {}, ui.mode === 'pvp' ? "Opponent's turn" : "Enemy's turn")); return row; }
   const legal = legalActions(s);
   row.append(h('b', { class: 'phase' }, phaseName(s.phase)));
@@ -442,6 +498,10 @@ function controls(s: GameState) {
     row.append(h('span', { class: 'left', title: 'Tab or Space: jump to the next one' }, `Units left to act: ${left}`));
     if (left) row.append(h('button', { class: 'ghost', onclick: cycleUnit }, 'Next unit (Tab)'));
   }
+  // Core Crystal is the one trap its owner may flip (R4)
+  s.players[ME].traps.forEach((t, slot) => {
+    if (t.card?.cardId === 'core-crystal' && t.coord && !unitAt(s, t.coord)) row.append(h('button', { onclick: () => doAct({ type: 'flipTrap', player: ME, slot } as Action) }, 'Flip Core Crystal'));
+  });
   const next = legal.find((a) => a.type === 'nextPhase'); const end = legal.find((a) => a.type === 'endTurn');
   for (const a of legal.filter((x, i, all) => x.type === 'use' && !ui.sel && all.findIndex((y) => y.type === 'use' && y.unit === x.unit && y.ability === x.ability) === i)) row.append(h('button', { onclick: () => { ui.sel = { kind: 'unit', id: (a as any).unit }; render(); } }, `${nm(unitById(s, (a as any).unit)?.cardId ?? '')}: ${(a as any).ability}`));
   for (const a of legal.filter((x) => x.type === 'spendTalent' && !ui.sel)) row.append(h('button', { class: 'talent', onclick: () => doAct(a) }, `Unlock Talent: ${nm(unitById(s, (a as any).unit)?.cardId ?? '')}`));
@@ -529,7 +589,8 @@ function renderMenu() {
       pick('Your deck', deckNames, ui.deck, (k) => (ui.deck = k)),
       pick('Enemy deck', deckNames, ui.aiDeck, (k) => (ui.aiDeck = k)),
       pick('Enemy bot', Object.fromEntries(Object.entries(BOT_CHOICES).map(([k, v]) => [k, v.label])), ui.level, (k) => (ui.level = k)),
-      h('button', { class: 'primary big', onclick: startDuel }, 'Start duel vs bot'),
+      h('div', { class: 'botinfo' }, h('b', {}, BOT_INFO[ui.level].style + '. '), BOT_INFO[ui.level].text),
+      h('div', { class: 'row' }, h('button', { class: 'primary big', onclick: startDuel }, 'Start duel vs bot'), h('button', { class: 'big', onclick: () => { ui.lesson = 0; render(); } }, 'How to play')),
       h('div', { class: 'pick-t' }, 'Play online (uses Your deck)'),
       h('div', { class: 'row' },
         h('button', { onclick: () => online({ t: 'create', deck: DECKS[ui.deck]() }) }, 'Create room'),
@@ -537,6 +598,7 @@ function renderMenu() {
         h('button', { onclick: () => online({ t: 'join', code: ui.joinCode, deck: DECKS[ui.deck]() }) }, 'Join')),
       ui.status ? h('div', {}, ui.status) : null,
       h('small', {}, `${CARDS.length} cards \u00b7 ${CARDS.filter((c) => asset('art/' + c.id)).length} illustrated so far`))),
+    ui.lesson >= 0 ? lessonBox() : '',
     h('div', { class: 'rotate' }, h('div', {}, '\u21BB'), 'Turn your device sideways to play.'));
 }
 // ---------- online (PvP) ----------
@@ -558,7 +620,7 @@ function online(first: object) {
     if (m.t === 'error') { ui.err = m.msg; if (ui.screen === 'menu') ui.status = m.msg; }
     if (m.t === 'opponentLeft') ui.log.unshift('Opponent disconnected.');
     if (m.t === 'state') {
-      if (ui.screen !== 'duel') { ui.screen = 'duel'; ui.mode = 'pvp'; ui.setup = []; ui.sel = null; ui.picks = []; ui.log = [`Room ${ui.code}.`]; ui.primer = !localStorage.getItem('as-primer-seen'); }
+      if (ui.screen !== 'duel') { ui.screen = 'duel'; ui.mode = 'pvp'; ui.setup = []; ui.sel = null; ui.picks = []; ui.log = [`Room ${ui.code}.`]; ui.lesson = localStorage.getItem('as-tutorial-seen') ? -1 : 0; }
       const prev = ui.s; const mine = ui.pendingAct; ui.pendingAct = null;
       ui.s = m.view; ui.deadline = m.deadline; ui.err = '';
       for (const e of m.events) { const d = describeEvent(prev ?? ui.s!, e, ui.s!); if (d) ui.log.unshift(d); }
@@ -573,9 +635,9 @@ function online(first: object) {
 setInterval(() => { if (ui.mode === 'pvp' && ui.deadline && ui.screen === 'duel' && !ui.sel && !ui.flying && !ui.anim) render(); }, 1000);
 render();
 
-// The inspector never blocks the board: clicks pass through it, and it fades while the pointer is over it
+// The enemy card on the left never blocks the board: clicks pass through it, and it fades while the pointer is over it
 document.addEventListener('mousemove', (e) => {
-  const el = document.querySelector('.inspector') as HTMLElement | null;
+  const el = document.querySelector('.inspector.left') as HTMLElement | null;
   if (!el) return;
   const r = el.querySelector('.cardpanel')?.getBoundingClientRect();
   el.classList.toggle('see-through', !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
@@ -593,6 +655,11 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 function hoverCell(c: Cell, e: MouseEvent) {
   const s = ui.s!; if (!ui.sel || ui.anim) return;
   clearHover();
+  if (standingTargets(s).has(key(c))) { // preview it as if the unit's own cell had been clicked first
+    ui.picks = [unitById(s, ui.sel.id)!.pos];
+    try { hoverCell(c, e); } finally { ui.picks = []; }
+    return;
+  }
   const i = ui.picks.length;
   const acts = remaining(s).filter((a) => { const k = keyCells(s, a); return k[i] && eq(k[i], c); });
   // path: the shortest move that ends here
@@ -637,6 +704,7 @@ function floatText(at: Element, text: string, cls: string, delay: number) {
  * fades for units removed and flashes for units moved by effects. Input waits until it ends (never > ~1.5 s).
  */
 async function playTransition(before: GameState, after: GameState, events: GameEvent[], a?: Action) {
+  if (before.phase !== 'setup') announce(before, after, events);
   if (reduced() || before.phase === 'setup') return;
   ui.anim = true;
   const sp = ui.speed;
@@ -731,7 +799,10 @@ async function playTransition(before: GameState, after: GameState, events: GameE
       else if (e.t === 'heal') { const el = spot(e.unit); if (el) { floatText(el, `+${e.amount}`, 'heal', delay); n++; } }
       else if (e.t === 'ancientDamage') { const el = document.querySelector(`.ancient[data-ancient="${e.player}"]`); if (el) { floatText(el, `-${e.amount}`, 'dmg big', delay); n++; } }
     }
-    const end = Math.min(1500, Math.max(t, hitAt + (atk ? 320 / sp : 0)));
+    // big moments stay on screen long enough to read, most of all on the enemy's turn
+    const big = events.some((e) => ['summon', 'cast', 'trap', 'ability'].includes(e.t));
+    const read = big ? (after.active === ME ? 350 : 900) / sp : 0;
+    const end = Math.min(1500, Math.max(t, read, hitAt + (atk ? 320 / sp : 0)));
     await Promise.race([Promise.all(anims), wait(1600)]);
     await wait(Math.max(0, end - t));
   } finally {
@@ -740,6 +811,80 @@ async function playTransition(before: GameState, after: GameState, events: GameE
   }
 }
 
+
+// ---------- text on the field: who was summoned, which attack, effect or trap, and what it did to each cell ----------
+let calloutBox: HTMLElement | null = null;
+/** A line across the top of the board. `cls` picks the colour: the card's class, spell or trap. */
+function callout(text: (Node | string)[], cls: string, delay: number) {
+  if (!calloutBox) { calloutBox = h('div', { class: 'callouts' }); document.body.append(calloutBox); }
+  const box = calloutBox;
+  const board = document.querySelector('.board-wrap')?.getBoundingClientRect();
+  if (board) box.style.right = `${innerWidth - board.right}px`;
+  setTimeout(() => {
+    if (ui.screen !== 'duel') return;
+    const el = h('div', { class: `callout ${cls}` }, ...text);
+    box.append(el);
+    while (box.children.length > 3) box.firstElementChild!.remove();
+    setTimeout(() => el.remove(), 2300 / Math.sqrt(ui.speed));
+  }, delay);
+}
+const STATUS_TEXT: Record<string, string> = { noMove: "Can't move", noAttack: "Can't attack", noAct: "Can't act", cannotActNext: 'Rests next turn', immune: 'Immune', grounded: 'Grounded', pinned: 'Held', mist: 'In the mist', crystallised: 'Crystallised', underground: 'Underground', slumber: 'Slumber', dormant: 'Asleep' };
+const STAT_TEXT: Record<string, string> = { atk: 'ATK', maxHp: 'HP', speed: 'Speed' };
+function announce(before: GameState, after: GameState, events: GameEvent[]) {
+  const sp = ui.speed;
+  const find = (id: unknown) => after.units.find((u) => u.uid === id) ?? before.units.find((u) => u.uid === id);
+  const used = new Map<string, number>();
+  /** A label on a cell; several on one cell follow each other. */
+  const mark = (c: Cell | undefined, text: string, cls: string, delay = 0) => {
+    const el = c && cellEl(c); if (!c || !el) return;
+    const n = used.get(key(c)) ?? 0; used.set(key(c), n + 1);
+    const at = delay + (n * 420) / sp;
+    setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      if (!r.width) return;
+      const tag = h('div', { class: `celltag ${cls}`, style: `left:${r.left + r.width / 2}px;top:${r.top}px` }, text);
+      const ring = h('div', { class: `impact ${cls}`, style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px` });
+      document.body.append(ring, tag);
+      setTimeout(() => { ring.remove(); tag.remove(); }, 1300 / Math.sqrt(sp));
+    }, at);
+  };
+  const hit = 240 / sp;
+  const owner = (p: unknown) => (p === ME ? 'You' : 'Enemy');
+  for (const e of events) {
+    const u = find(e.unit);
+    switch (e.t) {
+      case 'summon': case 'specialSummon': {
+        const d = card(String(e.cardId ?? '')); const token = u?.tokenOf;
+        const cls = d.kind === 'monster' && !token ? d.cls : 'token';
+        const free = e.t === 'specialSummon' ? ' (Special Summon)' : e.tribute ? ' (Tribute Summon)' : '';
+        callout([h('b', {}, token?.name ?? d.name), token || !d.level ? '' : h('span', { class: 'stars' }, ' ' + '\u2605'.repeat(d.level)), ' was summoned', h('small', {}, free)], cls, 0);
+        mark(e.at as Cell, 'Summoned', 'cast');
+        break;
+      }
+      case 'cast': callout([`${owner(e.player)} cast `, h('b', {}, nm(String(e.cardId)))], 'spell', 0); mark(aimCell(before, e.aim as Aim | undefined) ?? undefined, nm(String(e.cardId)), 'cast'); break;
+      case 'ability': callout([u ? unitName(u) : '', ': ', h('b', {}, String(e.name))], 'effect', 0); mark(u?.pos, String(e.name), 'cast'); break;
+      case 'trigger': mark(u?.pos, String(e.name), 'cast', hit); break;
+      case 'trap': callout([e.owner === ME ? 'Your trap: ' : 'Enemy trap: ', h('b', {}, nm(String(e.cardId)))], 'trap', 0); mark(e.at as Cell, nm(String(e.cardId)), 'trap'); break;
+      case 'collapse': for (const r of [8, 9, 10, 11]) mark({ c: Number(e.col), r }, r === 9 ? 'Bridge collapsed' : '', 'trap', hit); break;
+      case 'attack': mark(u?.pos, 'Attack!', 'atk'); break;
+      case 'retaliate': mark(u?.pos, 'Strikes back', 'atk', hit); break;
+      case 'damage': mark(u?.pos, '', 'dmg', hit); break;
+      case 'heal': mark(u?.pos, '', 'good', hit); break;
+      case 'infected': mark(u?.pos, `Infected ${e.n}%`, 'bad', hit); break;
+      case 'status': mark(u?.pos, STATUS_TEXT[String(e.k)] ?? statusName(String(e.k)), e.k === 'immune' ? 'good' : 'bad', hit); break;
+      case 'modify': { const n = Number(e.n); mark(u?.pos, `${STAT_TEXT[String(e.stat)] ?? e.stat} ${n >= 0 ? '+' : '\u2212'}${Math.abs(n)}`, n >= 0 ? 'good' : 'bad', hit); break; }
+      case 'pinned': mark(u?.pos, 'Held', 'bad', hit); break;
+      case 'immune': mark(u?.pos, 'Immune', 'good', hit); break;
+      case 'evaded': mark(u?.pos, 'Dodged', 'good', hit); break;
+      case 'landed': case 'forcedLanding': mark(u?.pos, 'Landed', 'bad', hit); break;
+      case 'knockBack': mark(e.to as Cell, 'Pushed', 'bad', hit); break;
+      case 'talent': mark(u?.pos, 'Talent unlocked', 'good'); break;
+      case 'destroyed': mark(e.at as Cell, 'Destroyed', 'atk', hit); break;
+      case 'fieldFull': callout([`${whose(e.player)} field is full: 10 monsters`], 'token', 0); break;
+      case 'lastStand': callout([`${whose(e.player)} Ancient makes its `, h('b', {}, 'Last Stand')], 'boss', 0); break;
+    }
+  }
+}
 
 // ---------- part 4: effect footprints, effect animations, cost preview ----------
 type Shape = { area: 'adjacent' | 'blast3' | 'blast5'; of: string } | { line: number; diagonal?: boolean } | { single: true };

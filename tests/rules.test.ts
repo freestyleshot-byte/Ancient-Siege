@@ -81,7 +81,7 @@ describe('summoning (7.1-7.5, 11.3)', () => {
     place(s, 'black-dragon-of-calamity', 0, C(2, 6));
     expect(() => apply(s, { type: 'summon', player: 0, card: 'b', at: C(3, 4) })).toThrow(/2 Bosses/);
     for (let i = 0; i < 8; i++) place(s, 'small-rat', 0, C((i % 5) + 1, 7 + Math.floor(i / 5)));
-    expect(() => apply(s, { type: 'summon', player: 0, card: 'r', at: C(3, 4) })).toThrow(/field cap/);
+    expect(() => apply(s, { type: 'summon', player: 0, card: 'r', at: C(3, 4) })).toThrow(/field is full/);
   });
 });
 

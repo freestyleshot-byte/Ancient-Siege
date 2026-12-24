@@ -9,7 +9,7 @@ import { cloneState } from './clone';
 import { toDeckList, validateDeck, type DeckList } from './deck';
 import type { Ability } from './effects';
 import {
-  abilitiesOf, atkOf, def, destroyUnit, effectsOf, endPhaseUpkeep, equipAbilities, fire, getUnit, hasMod, hasStatus,
+  abilitiesOf, atkOf, def, destroyUnit, effectsOf, endPhaseUpkeep, equipAbilities, FIELD_CAP, fieldCount, fire, getUnit, hasMod, hasStatus,
   hitUnit, matches, maxHpOf, modsOn, newUnit, other, placeUnit, runVerbs, speedOf, startTurnUpkeep, unitAt, type Ctx,
 } from './interp';
 import { randInt, shuffle } from './rng';
@@ -21,7 +21,6 @@ import {
 // Rule change 2026-12-21 (Minh): Ancients start at 12000 HP, was 20000. AS_ANCIENT_HP overrides it for simulations.
 export const ANCIENT_HP = Number((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AS_ANCIENT_HP ?? 12000);
 export const HAND_LIMIT = 7;
-export const FIELD_CAP = 10;
 export const BOSS_FIELD_CAP = 2;
 export const LAST_STAND_HP = ANCIENT_HP / 4; // 3000 at 12000 HP
 export const SPELL_CELLS = 5;
@@ -348,6 +347,8 @@ function checkBridges(s: GameState) {
 export function summonCells(s: GameState, p: PlayerId): Cell[] {
   const cells: Cell[] = [];
   for (let c = 1; c <= 5; c++) cells.push({ c, r: summonRow(p) });
+  // Besieged (2026-12-25): an enemy standing on your summon row opens your second row, so a swarm cannot lock you out
+  if (s.units.some((u) => u.owner !== p && u.pos.r === summonRow(p))) for (let c = 1; c <= 5; c++) cells.push({ c, r: summonRow(p) + (p === 0 ? 1 : -1) });
   BRIDGE_COLS.forEach((c, i) => {
     if (s.players[p].bridges[i]) for (const r of ownBridgeRows(p)) cells.push({ c, r });
   });
@@ -367,13 +368,14 @@ export function summonBlock(s: GameState, p: PlayerId, cardId: string, tribute?:
     if (trib.notSameTurn && t.turnsOnField <= 1) return 'cannot tribute a monster summoned this turn';
     return null; // replaces the tribute, so the cap is not exceeded
   }
-  if (mine.filter((u) => !u.special).length >= FIELD_CAP) return 'field cap 10 (7.5)';
+  if (fieldCount(s, p) >= FIELD_CAP) return `your field is full: ${FIELD_CAP} monsters (7.5)`;
   if (d.cls === 'boss' && mine.filter((u) => def(u).cls === 'boss').length >= BOSS_FIELD_CAP) return 'max 2 Bosses (7.4)';
   return null;
 }
 
 /** R3: traps that name a kind of cell may only go into a trap cell bound to such a cell. */
-export function trapSetBlock(cardId: string, c: Cell, p: PlayerId): string | null {
+export function trapSetBlock(cardId: string, c: Cell, p: PlayerId, placed: { cardId?: string; cell: Cell }[] = []): string | null {
+  if (cardId === 'collapsed-span' && placed.some((t) => t.cardId === cardId && t.cell.c === c.c)) return 'only one Collapsed Span per Bridge';
   const cond = effectsOf(cardId).spell?.setCondition;
   if (cond === 'bridgeCell' && !isBridge(c)) return 'this trap must be bound to a Bridge cell';
   if (cond === 'bridgeCellOwnSide' && !(isBridge(c) && ownBridgeRows(p).includes(c.r))) return 'this trap must be bound to a Bridge cell on your side';
@@ -466,7 +468,7 @@ function cast(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | undefined, ev:
   if (ci.cardId === 'dragon-transformation' && ctx.host) ctx.host.extraTypes = [...(ctx.host.extraTypes ?? []), 'Dragon'];
   if (ci.cardId === 'bountiful-sunlight') ps.spells[ps.spells.length - 1].cell = aim?.cell ?? target?.pos;
   if (ci.cardId === 'call-of-the-haunted') {
-    for (const { c, cell } of hauntCandidates(s, p).slice(0, 2)) {
+    for (const { c, cell } of hauntCandidates(s, p).slice(0, Math.min(2, FIELD_CAP - fieldCount(s, p)))) {
       ps.graveyard = ps.graveyard.filter((x) => x.uid !== c.uid);
       delete s.corpses[key(cell)];
       const u = placeUnit(s, c, p, cell, ev);
@@ -524,7 +526,7 @@ export function abilityBlock(s: GameState, u: Unit, name: string, aim: Aim | und
   if (name === 'Jolly Cooperation') {
     const h = s.players[u.owner].hand.find((c) => c.uid === aim?.card);
     if (!h || card(h.cardId).cls !== 'hero') return 'choose a Hero in your hand';
-    if (!freeNeighbour(s, u.pos)) return 'no room to summon';
+    if (!freeNeighbour(s, u.pos) || fieldCount(s, u.owner) >= FIELD_CAP) return 'no room to summon';
   }
   if (name === 'Consumed by Darkness' && (!t || t.owner !== u.owner || !matches(t, { attrs: ['Dark'] }) || t.uid === u.uid)) return 'choose another Dark monster you control';
   if (name === 'Linking the Flame' && !s.units.some((x) => x.owner === u.owner && x.uid !== u.uid)) return 'no other monster to tribute';
@@ -532,12 +534,15 @@ export function abilityBlock(s: GameState, u: Unit, name: string, aim: Aim | und
   return null;
 }
 
-const freeNeighbour = (s: GameState, c: Cell) => {
+/** A free cell next to `c`, the one closest to `from` when given (a diver lands on the side it came from). */
+const freeNeighbour = (s: GameState, c: Cell, from?: Cell): Cell | null => {
+  const free: Cell[] = [];
   for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
     const p = { c: c.c + dc, r: c.r + dr };
-    if ((dc || dr) && onPlayfield(p) && !unitAt(s, p) && !isLava(p)) return p;
+    if ((dc || dr) && onPlayfield(p) && !unitAt(s, p) && !isLavaNow(s, p) && terrainAt(s, p) !== 'blocked') free.push(p);
   }
-  return null;
+  if (from) free.sort((a, b) => manhattan(a, from) - manhattan(b, from));
+  return free[0] ?? null;
 };
 
 function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, ev: GameEvent[]) {
@@ -549,7 +554,7 @@ function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, e
   u.lastUsed[name] = ps.turnsTaken;
   const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
   ev.push({ t: 'ability', unit: u.uid, name, aim });
-  if (name === 'Dive Bomb' && target) { u.pos = freeNeighbour(s, target.pos)!; u.airborne = false; }
+  if (name === 'Dive Bomb' && target) { u.pos = freeNeighbour(s, target.pos, u.pos)!; u.airborne = false; }
   const ctx: Ctx = { player: u.owner, self: u, target, cell: aim?.cell, dir: aim?.dir, host: spellUid ? u : undefined };
   if (name === 'Dig' && hasStatus(u, 'underground')) {                // surfacing; must stay up 2 turns (cooldown)
     u.statuses = u.statuses.filter((x) => x.k !== 'underground');
@@ -635,7 +640,8 @@ export function apply(input: GameState, action: Action): Result {
     if (new Set(action.cells.map(key)).size !== 3) fail('each trap needs its own cell');
     action.cells.forEach((c, i) => {
       if (!onOwnHalf(action.player, c) || !onPlayfield(c)) fail(`${key(c)} is not on your half`);
-      const tb = ps.traps[i].card && trapSetBlock(ps.traps[i].card!.cardId, c, action.player);
+      const tb = ps.traps[i].card && trapSetBlock(ps.traps[i].card!.cardId, c, action.player,
+        action.cells.slice(0, i).map((cell, j) => ({ cardId: ps.traps[j].card?.cardId, cell })));
       if (tb) fail(tb);
     });
     action.cells.forEach((c, i) => (ps.traps[i].coord = { ...c }));

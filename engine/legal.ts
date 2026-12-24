@@ -115,7 +115,7 @@ export function defaultTrapCells(p: PlayerId, pick: (n: number) => number, trapI
   for (let c = 1; c <= 5; c++) for (let r = 4; r <= 15; r++) if (onOwnHalf(p, { c, r })) pool.push({ c, r });
   const out: Cell[] = [];
   for (let i = 0; i < 3; i++) {
-    const ok = pool.filter((x) => !out.some((o) => o.c === x.c && o.r === x.r) && !(trapIds[i] && trapSetBlock(trapIds[i]!, x, p)));
+    const ok = pool.filter((x) => !out.some((o) => o.c === x.c && o.r === x.r) && !(trapIds[i] && trapSetBlock(trapIds[i]!, x, p, out.map((cell, j) => ({ cardId: trapIds[j], cell })))));
     out.push(ok[pick(ok.length)]);
   }
   return out;

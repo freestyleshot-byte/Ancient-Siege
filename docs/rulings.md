@@ -71,3 +71,13 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - Validation rejects a Trap inside the 40, a non-Trap in the slot, and a slot with other than 3 cards. Copy limits count the slot too (3 copies of one Common trap is legal).
 - Existing decks were converted by `fromLegacy` (engine/deck.ts): up to 3 of their traps form the slot (padded with copies of their own traps, or Ambush when they had none), and the 40 is refilled with extra copies of their own Commons.
 - Balance: every duel now starts with 3 armed traps at no deck cost. Treat traps as a changed class in the next balance pass.
+
+## Playtest round 2 (Minh's list, 2026-12-25) — update the rulebook and card list
+- **Skyrender, Dive Bomb** has Range 3 (it had none), counted from where Skyrender stands when it dives. It lands on the free cell next to the target nearest to it.
+- **Collapsed Span** (new wording in cards/balance.ts TEXT_PATCH): the whole Bridge collapses. Every enemy on foot on it is thrown to the nearest free cell on its own side, and all 4 cells are closed until the end of the trap owner's second turn, so the enemy loses one full turn on that Bridge. Only one per Bridge. Airborne, trap-immune and Hold the Bridge monsters are not thrown.
+- **Core Crystal** can be destroyed. Its own name contains "Crystal", so it used to protect itself. The client now has the button to flip it on your own turn (R4).
+- **Reach** (melee can hit airborne) added to Dragon Slayer Dietrich, Crystal Dragon Malix, Gaping Dragon, Svarog, Solice Sunbringer and Paladin Rolan (ANTI_AIR in cards/balance.ts).
+- Area and line damage hits airborne monsters. This was already true for every card; tests now hold it for all of them.
+- **7.5 field cap**: 10 monsters a side, tokens and Special Summons now included. Dragon Egg and Core Crystal do not count. A Special Summon with no room does nothing.
+- **Besieged** (new, 7.1): while an enemy stands on your summon row, you may also summon on your second row.
+- Balance patch 10b: Small, Giant and Plague Rat and Brood Mother x1.85 (was x2.0), Skeleton Dog x1.7 / x1.8 (was x2.0), Pack Instinct 350 per neighbour (was 500).

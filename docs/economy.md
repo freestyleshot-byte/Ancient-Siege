@@ -10,3 +10,6 @@ Time to collection at the 10-pack cap (median of 100-200 simulated players, star
 - After a 40-card update (177 cards, same class mix): 70 days.
 
 Per-card table: /mnt/project-files/ancient-siege-step3/drop-rates.csv (regenerate with `npx tsx econ/export.ts <dir>`).
+
+## To build with rewards (Minh, 2026-12-25)
+The bot you beat should change the drops: a stronger playstyle gives a better chance at better monsters. Levels are in docs/bots.md. Numbers to be proposed when the reward screen is built.

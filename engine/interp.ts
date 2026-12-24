@@ -1,13 +1,16 @@
 // Runs card effects: effective stats, the damage pipeline, triggers and verbs.
 import { EFFECTS } from '../cards/effects';
 import type { Ability, Amount, CardEffects, Filter, Mods, Sel, Tag, Trigger, Verb } from './effects';
-import { adjacent, ancientCell, eq, isBridge, isLava, key, manhattan, onPlayfield, summonRow } from './board';
+import { adjacent, ancientCell, BRIDGE_ROWS, COLS, eq, isBridge, isLava, key, manhattan, onPlayfield, summonRow } from './board';
 import { card } from './cards';
 import { rand, shuffle } from './rng';
 import type { CardDef, CardInst, Cell, GameEvent, GameState, PlayerId, Status, Unit } from './types';
 
 export const other = (p: PlayerId): PlayerId => (p === 0 ? 1 : 0);
 export const unitAt = (s: GameState, p: Cell) => s.units.find((u) => eq(u.pos, p));
+/** 7.5 (changed 2026-12-25): at most 10 monsters a side, tokens and Special Summons included. Inert tokens (Dragon Egg, Core Crystal) are free. */
+export const FIELD_CAP = 10;
+export const fieldCount = (s: GameState, p: PlayerId) => s.units.filter((u) => u.owner === p && !u.tokenOf?.cannotAct).length;
 export const getUnit = (s: GameState, uid: string) => s.units.find((u) => u.uid === uid);
 export const effectsOf = (cardId: string): CardEffects => EFFECTS[cardId] ?? { abilities: [] };
 
@@ -234,7 +237,7 @@ export function hitUnit(s: GameState, u: Unit, h: Hit, ev: GameEvent[]): number 
   ev.push({ t: 'damage', unit: u.uid, amount: dmg, hp: u.hp });
   if (dmg > 0) fire(s, 'damaged', u, { player: u.owner, self: u, attacker: h.src }, ev);
   // Core Crystal: Crystal monsters cannot drop below 1 HP while it stands (approximation of "below 0")
-  if (u.hp <= 0 && def(u).name.includes('Crystal') && s.units.some((x) => x.owner === u.owner && x.tokenOf?.name === 'Core Crystal')) u.hp = 1;
+  if (u.hp <= 0 && u.tokenOf?.name !== 'Core Crystal' && def(u).name.includes('Crystal') && s.units.some((x) => x.owner === u.owner && x.tokenOf?.name === 'Core Crystal')) u.hp = 1;
   if (u.hp <= 0) destroyUnit(s, u, h.by, ev, h.src);
   return dmg;
 }
@@ -337,7 +340,9 @@ export function fire(s: GameState, on: Trigger, u: Unit, ctx: Ctx, ev: GameEvent
     if (a.perTurn && u.lastUsed[a.name] === s.players[u.owner].turnsTaken) continue;
     u.uses[a.name] = (u.uses[a.name] ?? 0) + 1;
     u.lastUsed[a.name] = s.players[u.owner].turnsTaken;
+    const from = ev.length;
     runVerbs(s, a.do, { ...ctx, self: src.host ? (ctx.self ?? u) : (ctx.self ?? u), host: src.host }, ev, src.spellUid ?? u.uid);
+    if (ev.length > from) ev.splice(from, 0, { t: 'trigger', unit: u.uid, name: a.name }); // the view names the effect that fired
   }
 }
 
@@ -390,7 +395,7 @@ function freeAdjacent(s: GameState, c: Cell): Cell[] {
   const out: Cell[] = [];
   for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
     const p = { c: c.c + dc, r: c.r + dr };
-    if ((dc || dr) && onPlayfield(p) && !unitAt(s, p) && !isLava(p)) out.push(p);
+    if ((dc || dr) && onPlayfield(p) && !unitAt(s, p) && !isLava(p) && !s.terrain[key(p)]?.make.match(/lava|blocked/)) out.push(p);
   }
   return out;
 }
@@ -525,6 +530,7 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
         }
         if (!cell) break;
         const w = v.what;
+        if (!('token' in w && w.token.cannotAct) && fieldCount(s, p) >= FIELD_CAP) { ev.push({ t: 'fieldFull', player: p }); break; }
         if ('token' in w) {
           const t = { ...w.token, hp: w.token.hp === 'halfSelfHp' ? Math.ceil((ctx.self?.hp ?? 2) / 2) : w.token.hp };
           placeUnit(s, null, p, cell, ev, t, ctx.self?.cardId ?? ctx.srcCard ?? 'core-crystal');
@@ -590,6 +596,24 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       if (!at || isBridge(at)) break;                                    // 2.5 bridges cannot be transformed
       s.terrain[key(at)] = { make: v.make, left: v.turns ?? 99, owner: p };
       ev.push({ t: 'terrain', at, make: v.make });
+      break;
+    }
+    case 'collapse': {                                                  // Collapsed Span: the whole Bridge goes down
+      const at = ctx.cell;
+      if (!at || !isBridge(at)) break;
+      const span = BRIDGE_ROWS.map((r) => ({ c: at.c, r }));
+      for (const c of span) s.terrain[key(c)] = { make: 'blocked', left: v.turns, owner: p };
+      ev.push({ t: 'collapse', col: at.c, at });
+      const foe = other(p);
+      // every enemy on foot is thrown off to the nearest free cell on its own side of the river
+      const rows = foe === 0 ? [7, 6, 5, 4] : [12, 13, 14, 15];
+      for (const u of s.units.filter((x) => x.owner === foe && !(x.airborne && def(x).flying) && span.some((c) => eq(c, x.pos)))) {
+        if (modsOn(s, u).some((m) => m.noForcedMove || m.immune?.includes('trap'))) continue;
+        const free: Cell[] = [];
+        for (const r of rows) for (let c = 1; c <= COLS; c++) if (!unitAt(s, { c, r }) && !s.terrain[key({ c, r })]?.make.match(/lava|blocked/)) free.push({ c, r });
+        const to = free.sort((a, b) => manhattan(a, u.pos) - manhattan(b, u.pos))[0];
+        if (to) { u.pos = to; ev.push({ t: 'knockBack', unit: u.uid, to }); }
+      }
       break;
     }
     case 'negate':
