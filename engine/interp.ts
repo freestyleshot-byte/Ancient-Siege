@@ -230,6 +230,7 @@ export function hitUnit(s: GameState, u: Unit, h: Hit, ev: GameEvent[]): number 
   }
   if (s.flags.calamity) dmg *= 2;                                    // Mark of Calamity
   u.hp -= dmg;
+  if (dmg > 0 && u.tokenOf?.name === 'Pinwheel illusion') u.hp = 0;
   if (dmg > 0) u.statuses = u.statuses.filter((x) => x.k !== 'dormant'); // Stone Guardian wakes
   if (dmg > 0 && h.src && getUnit(s, h.src.uid) && (hasStatus(h.src, 'bloodDrunk') || modsOn(s, h.src).some((m) => m.lifesteal))) {
     h.src.hp = Math.min(maxHpOf(s, h.src), h.src.hp + dmg);
@@ -260,6 +261,7 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
   }
   s.units = s.units.filter((x) => x.uid !== u.uid);
   ev.push({ t: 'destroyed', unit: u.uid, cardId: u.cardId, at: u.pos, by });
+  const judged = s.players[u.owner].spells.some(x=>x.card.cardId==='hells-judgement'&&x.host===u.uid)
   // equips on it go to their owners' graveyards (pins it held are released)
   for (const ps of s.players) {
     for (const sp of ps.spells.filter((x) => x.host === u.uid)) ps.graveyard.push(sp.card);
@@ -274,14 +276,14 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
   }
   if (by !== null && by !== u.owner && !u.token && d.cls !== 'hero' && !opts.tribute) gainShards(s, by, d.level ?? 0, ev); // 12.3-12.5
   if (d.cls === 'hero' && u.talent) {                                                    // 12.7
-    const judged = s.players[u.owner].spells.some((x) => x.card.cardId === 'hells-judgement' && x.host === u.uid);
+    if(judged)s.players[u.owner].talent++
     if (!judged) { s.players[other(u.owner)].talent += 1; ev.push({ t: 'talentLost', from: u.owner }); }
   }
   // released holders (Bonewheels) once what they pinned is gone
   for (const o of s.units) o.statuses = o.statuses.filter((st) => !(st.k === 'holding' && st.src === u.uid));
   // Chaos Witch Lamia, Spider Queen: a monster killed next to her becomes her Infested Spider
   const lamia = s.units.find((x) => def(x).id === 'chaos-witch-lamia' && !x.tokenOf && adjacent(x.pos, u.pos));
-  if (lamia && !opts.tribute) {
+  if (lamia && !opts.tribute && fieldCount(s,lamia.owner)<FIELD_CAP) {
     delete s.corpses[key(u.pos)];
     const spider = placeUnit(s, null, lamia.owner, u.pos, ev, { name: 'Infested Spider', atk: 500, hp: 500, speed: 4, types: ['Insect'] }, 'chaos-witch-lamia');
     if (spider) spider.acted = true; // a spider born mid-battle waits a turn (otherwise spider deaths chain forever)
@@ -314,7 +316,13 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
   for (const a of s.units.filter((x) => x.owner === u.owner)) fire(s, 'allyDestroyed', a, { player: a.owner, self: a, victim: u }, ev);
   for (const ps of s.players) for (const sp of ps.spells.concat(ps.field ? [{ card: ps.field, castTurn: 0 }] : [])) {
     for (const ab of effectsOf(sp.card.cardId).abilities) {
-      if (ab.on === 'allyDestroyed' && sp.card.owner === u.owner) runAbility(s, ab, { player: sp.card.owner, victim: u, srcCard: sp.card.uid }, ev, sp.card.uid);
+      if (ab.on === 'allyDestroyed' && sp.card.owner === u.owner) {
+        const key='trigger:'+sp.card.uid+':'+ab.name
+        if(ab.perTurn&&s.flags[key]===s.turn)continue
+        const before=ev.length
+        runAbility(s, ab, { player: sp.card.owner, victim: u, srcCard: sp.card.uid }, ev, sp.card.uid)
+        if(ab.perTurn&&ev.length>before)s.flags[key]=s.turn
+      }
     }
   }
   if (killer && getUnit(s, killer.uid)) {
@@ -430,6 +438,7 @@ function cardPred(f: import('./effects').CardFilter | string | undefined) {
 
 export function placeUnit(s: GameState, ci: CardInst | null, owner: PlayerId, at: Cell, ev: GameEvent[], token?: import('./types').TokenStats, srcCard = 'core-crystal'): Unit | null {
   if (unitAt(s, at) || !onPlayfield(at)) return null;
+  if (!token?.cannotAct && fieldCount(s,owner)>=FIELD_CAP){ev.push({t:'fieldFull',player:owner});return null}
   let u: Unit;
   if (token) {
     u = newUnit({ uid: `tok${s.nextTokenId++}`, cardId: srcCard, owner, pos: { ...at }, hp: token.hp, atk: token.atk, speed: token.speed,
@@ -681,8 +690,8 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
     if (u.owner === p) fire(s, 'ownEndPhase', u, { player: u.owner, self: u }, ev);
     fire(s, 'anyEndPhase', u, { player: u.owner, self: u }, ev);
   }
-  for (const sp of s.players[p].spells.concat(s.players[p].field ? [{ card: s.players[p].field!, castTurn: 0 }] : [])) {
-    for (const ab of effectsOf(sp.card.cardId).abilities) if (ab.on === 'anyEndPhase' || ab.on === 'ownEndPhase') runAbility(s, ab, { player: p }, ev, sp.card.uid);
+  for(const owner of [0,1] as PlayerId[]) for (const sp of s.players[owner].spells.concat(s.players[owner].field ? [{ card: s.players[owner].field!, castTurn: 0 }] : [])) {
+    for (const ab of effectsOf(sp.card.cardId).abilities) if (ab.on === 'anyEndPhase' || (owner===p&&ab.on === 'ownEndPhase')) runAbility(s, ab, { player: owner }, ev, sp.card.uid);
   }
   // pinned units take their holder's ATK (Grab, Bonewheels, Crow Demon); Slime takes 30% max HP
   for (const u of [...s.units]) {
@@ -759,8 +768,7 @@ export function startTurnUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
     if (ab.on === 'ownTurnStart' && !sp.host) runAbility(s, ab, { player: p, cell: sp.cell }, ev, sp.card.uid);
   }
   // Corruption, Sustain: pay 5% Ancient HP (a cost, not damage) or lose the card
-  const corr = ps.spells.find((x) => x.card.cardId === 'corruption' && x.castTurn < s.turn);
-  if (corr) ps.ancientHp -= 1000;
+  for(const sp of ps.spells)if(sp.card.cardId==='corruption'&&sp.castTurn<s.turn)s.flags['sustain:'+sp.card.uid]=s.turn
   const due = s.later.filter((l) => l.when === 'nextOwnTurnStart' && l.owner === p && ps.turnsTaken >= l.dueTurn);
   s.later = s.later.filter((l) => !due.includes(l));
   for (const l of due) runVerbs(s, l.verbs as Verb[], { player: p, self: getUnit(s, l.src), target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined }, ev, l.src);

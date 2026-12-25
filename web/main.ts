@@ -1,10 +1,21 @@
+import {seesTrap} from '../engine/view'
 import {account,accountBox,saved} from './account'
 // Browser client (landscape, desktop + phone). Pure view over the engine: every move is an engine Action
 // from legalActions(). UI brief 2026-12-22: the logical 5x18 board is drawn sideways (18 wide, 5 tall),
 // you are always on the left, and nothing on screen is a dead end.
-import { apply, createGame, trapSetBlock } from '../engine/game';
+import { SUSTAIN_COST,apply, createGame, trapSetBlock } from '../engine/game';
 import { legalActions as rawLegal, defaultTrapCells } from '../engine/legal';
-const legalActions = (s: GameState): Action[] => { try { return rawLegal(s); } catch { return []; } };
+import {castBlock} from '../engine/game'
+import {aims} from '../engine/legal'
+const legalActions = (s: GameState): Action[] => {
+ if(s.active===ME)return rawLegal(s)
+ if(s.phase==='setup'||s.phase==='over')return []
+ const out:Action[]=[]
+ for(const ci of s.players[ME].hand)if(card(ci.cardId).spellType==='quick'&&ci.cardId!=='silver-pendant'){
+   for(const aim of aims(s,ME))if(!castBlock(s,ME,ci,aim))out.push({type:'cast',player:ME,card:ci.uid,aim})
+ }
+ return out
+};
 import { card, CARDS } from '../engine/cards';
 import { EFFECTS } from '../cards/effects';
 import { ancientCell, isBridge, isLava, onOwnHalf, eq, key, BRIDGE_COLS } from '../engine/board';
@@ -80,7 +91,7 @@ const aimCell = (s: GameState, aim: Aim | undefined, from?: Cell): Cell | null =
 function keyCells(s: GameState, a: Action): Cell[] {
   const out: (Cell | null)[] = [];
   switch (a.type) {
-    case 'summon': out.push(a.at, aimCell(s, a.aim, a.at)); break;
+    case 'summon': out.push(a.at, a.tributes?.[1]?unitById(s,a.tributes[1])?.pos??null:aimCell(s, a.aim, a.at)); break;
     case 'cast': out.push(aimCell(s, a.aim)); break;
     case 'act': {
       const u = unitById(s, a.unit)!;
@@ -102,7 +113,7 @@ function label(s: GameState, a: Action): string {
       const parts: string[] = [];
       if (a.land) parts.push('Land');
       if (a.attack) parts.push('Attack ' + ('unit' in a.attack ? nm(unitById(s, a.attack.unit)?.cardId ?? '') : 'the Ancient'));
-      if (a.ability) parts.push(a.ability);
+      if (a.ability) parts.push(a.ability+(a.aim?.card?' · '+nm(cardOf(s,a.aim.card)?.cardId??''):''));
       return parts.join(' + ') || (a.path?.length ? 'Move here and end' : 'Done: end this unit\u2019s action');
     }
     case 'use': return a.ability;
@@ -178,7 +189,7 @@ function maybeBot() {
 
 // ---------- selection ----------
 function candidates(s: GameState): Action[] {
-  if (!ui.sel || s.active !== ME) return [];
+  if (!ui.sel || (s.active !== ME&&ui.sel.kind!=='hand')) return [];
   const all = legalActions(s).filter((a) => a.player === ME);
   const id = ui.sel.id;
   if (ui.sel.kind === 'hand') return all.filter((a) => (a.type === 'summon' || a.type === 'cast') && a.card === id);
@@ -259,7 +270,7 @@ function tapCell(c: Cell, el: HTMLElement) {
     return render();
   }
   if (u) ui.inspect = { cardId: u.cardId, unit: u.uid };
-  if (u && u.owner === ME && s.active === ME && !u.acted) { ui.sel = { kind: 'unit', id: u.uid }; ui.picks = []; }
+  if (u && u.owner === ME && s.active === ME && (!u.acted||legalActions(s).some(a=>a.type==='act'&&a.unit===u.uid))) { ui.sel = { kind: 'unit', id: u.uid }; ui.picks = []; }
   else { ui.sel = null; ui.picks = []; if (!u) ui.inspect = null; }
   render();
 }
@@ -267,7 +278,7 @@ function cancel() {
   if (ui.picks.length) ui.picks.pop(); else if (ui.sel) ui.sel = null; else ui.inspect = null;
   render();
 }
-function unacted(s: GameState) { return s.units.filter((u) => u.owner === ME && !u.acted && legalActions(s).some((a) => a.type === 'act' && a.unit === u.uid)); }
+function unacted(s: GameState) { return s.units.filter((u) => u.owner === ME && legalActions(s).some((a) => a.type === 'act' && a.unit === u.uid)); }
 function cycleUnit() {
   const s = ui.s!; if (!s || s.active !== ME || s.phase !== 'battle') return;
   const list = unacted(s); if (!list.length) return;
@@ -347,7 +358,8 @@ function render() {
   const board = h('div', { class: 'board' + (setupMine ? ' setup' : '') + (selUnit ? ' selecting' : '') });
   const myTraps = new Map(me.traps.filter((t) => t.coord).map((t) => [key(t.coord!), t] as const));
   ui.setup.forEach((c) => myTraps.set(key(c), null as any));
-  const enemyRevealed = new Set(ai.traps.filter((t) => t.revealed && t.coord).map((t) => key(t.coord!)));
+  const visibleTrap=(t:typeof ai.traps[number])=>!!t.coord&&(t.revealed||seesTrap(s,ME,t.coord))
+  const enemyRevealed = new Map(ai.traps.filter(visibleTrap).map(t=>[key(t.coord!),t]));
   for (let r = 1; r <= 18; r++) for (let c = 1; c <= 5; c++) {
     const cell = { c, r }; const k = key(cell); const terr = s.terrain[k]?.make;
     const home = r <= 3 || r >= 16;
@@ -365,7 +377,7 @@ function render() {
     if (hk) { el.addEventListener('mouseenter', (e) => hoverCell(cell, e)); el.addEventListener('mouseleave', clearHover); }
     else if (ui.sel) { el.addEventListener('mouseenter', () => hoverIllegal(cell)); el.addEventListener('mouseleave', clearHover); }
     if (myTraps.has(k)) el.append(h('div', { class: 'trapmark', title: 'Your trap (face down)' }));
-    if (enemyRevealed.has(k)) el.append(h('div', { class: 'trapmark used', title: 'Sprung enemy trap' }));
+    if (enemyRevealed.has(k)) el.append(h('div', { class: 'trapmark used', title: enemyRevealed.get(k)?.card ? 'Armed: '+nm(enemyRevealed.get(k)!.card!.cardId) : 'Sprung enemy trap' }));
     if (s.corpses[k]) el.append(h('div', { class: 'corpse', title: 'Corpse (does not block movement)' }));
     const u = unitAt(s, cell);
     if (u) el.append(unitTile(s, u, selUnit?.uid === u.uid));
@@ -379,7 +391,7 @@ function render() {
       }
       if (r === (p === 0 ? 1 : 18) && c >= 2 && c <= 4) {
         const t = ps.traps[c - 2];
-        if (t) el.append(h('div', { class: `zone trapzone ${t.card || (p !== ME && (t as any).armed) ? 'armed' : 'spent'}`, style: bgImg('card/back'), onmouseenter: (e: MouseEvent) => showTip(e, p === ME && t.card ? `Your trap: ${nm(t.card.cardId)}` : t.card || (t as any).armed ? 'Armed trap' : 'Trap used'), onmouseleave: hideTip, onclick: (e: Event) => { e.stopPropagation(); if (p === ME && t.card) { ui.inspect = { cardId: t.card.cardId }; render(); } } }));
+        if (t) el.append(h('div', { class: `zone trapzone ${t.card || (p !== ME && (t as any).armed) ? 'armed' : 'spent'}`, style: bgImg('card/back'), onmouseenter: (e: MouseEvent) => showTip(e, (p===ME||visibleTrap(t)) && t.card ? `Trap: ${nm(t.card.cardId)}` : t.card || (t as any).armed ? 'Armed trap' : 'Trap used'), onmouseleave: hideTip, onclick: (e: Event) => { e.stopPropagation(); if ((p===ME||visibleTrap(t)) && t.card) { ui.inspect = { cardId: t.card.cardId }; render(); } } }));
       }
       if (r === (p === 0 ? 1 : 18) && c === 5 && ps.field) el.append(h('div', { class: 'zone', style: bgImg('art/' + ps.field.cardId), title: 'Field spell: ' + nm(ps.field.cardId) }));
     }
@@ -507,6 +519,7 @@ function controls(s: GameState) {
   const next = legal.find((a) => a.type === 'nextPhase'); const end = legal.find((a) => a.type === 'endTurn');
   for (const a of legal.filter((x, i, all) => x.type === 'use' && !ui.sel && all.findIndex((y) => y.type === 'use' && y.unit === x.unit && y.ability === x.ability) === i)) row.append(h('button', { onclick: () => { ui.sel = { kind: 'unit', id: (a as any).unit }; render(); } }, `${nm(unitById(s, (a as any).unit)?.cardId ?? '')}: ${(a as any).ability}`));
   for (const a of legal.filter((x) => x.type === 'spendTalent' && !ui.sel)) row.append(h('button', { class: 'talent', onclick: () => doAct(a) }, `Unlock Talent: ${nm(unitById(s, (a as any).unit)?.cardId ?? '')}`));
+  for(const a of legal)if(a.type==='useSpell')row.append(h('button',{onclick:()=>doAct(a)},a.ability==='Sustain'?'Pay '+SUSTAIN_COST+' HP':a.ability==='Decline'?'Destroy Corruption':a.ability))
   const nextLabel = s.phase === 'main1' ? 'To Battle Phase' : s.phase === 'battle' ? 'To Main Phase 2' : 'Next phase';
   row.append(next ? h('button', { onclick: () => doAct(next) }, nextLabel) : h('button', { disabled: true, title: 'No later phase this turn' }, nextLabel));
   if (end) {
@@ -525,13 +538,13 @@ function handRow(s: GameState) {
   for (const ci of me.hand) {
     const d = card(ci.cardId);
     const sel = ui.sel?.kind === 'hand' && ui.sel.id === ci.uid;
-    const ok = s.active === ME && me.hand.some((x) => x.cardId === ci.cardId && playable.has(x.uid));
-    const why = s.active !== ME ? '' : ok ? '' : d.kind === 'monster' && (d.level ?? 0) > me.energy ? `Needs ${d.level} Energy` : s.phase === 'battle' ? 'Not in the Battle Phase' : 'Cannot be played now';
+    const ok = me.hand.some((x) => x.cardId === ci.cardId && playable.has(x.uid));
+    const why = s.active !== ME ? ok?'':'Only Quick spells between enemy actions' : ok ? '' : d.kind === 'monster' && (d.level ?? 0) > me.energy ? `Needs ${d.level} Energy` : s.phase === 'battle' ? 'Not in the Battle Phase' : 'Cannot be played now';
     hand.append(h('div', {
-      class: `card ${d.kind === 'monster' ? d.cls : d.kind}${sel ? ' sel' : ''}${ok || s.active !== ME ? '' : ' dim'}`,
+      class: `card ${d.kind === 'monster' ? d.cls : d.kind}${sel ? ' sel' : ''}${ok ? '' : ' dim'}`,
       style: bgImg(d.kind === 'monster' ? 'frame/' + d.cls : 'frame/' + d.kind),
       onmouseenter: (e: MouseEvent) => { showTip(e, `${d.name}${d.kind === 'monster' ? ` \u00b7 costs ${d.level} Energy` : ''}${why ? ' \u2014 ' + why : ''}`); if (d.kind === 'monster') previewCost(d.level ?? 0); }, onmouseleave: () => { hideTip(); previewCost(0); },
-      onclick: () => { ui.inspect = { cardId: d.id }; const same = me.hand.find((x) => x.cardId === ci.cardId && playable.has(x.uid)); ui.sel = same && s.active === ME ? { kind: 'hand', id: same.uid } : null; ui.picks = []; render(); },
+      onclick: () => { ui.inspect = { cardId: d.id }; const same = me.hand.find((x) => x.cardId === ci.cardId && playable.has(x.uid)); ui.sel = same ? { kind: 'hand', id: same.uid } : null; ui.picks = []; render(); },
     },
       h('div', { class: 'c-art', style: bgImg('art/' + d.id) }),
       h('span', { class: 'c-cost' }, d.kind === 'monster' ? '\u2605' + d.level : d.kind === 'spell' ? 'Spell' : 'Trap'),
@@ -544,7 +557,7 @@ function handRow(s: GameState) {
 function unitTile(s: GameState, u: Unit, selected: boolean) {
   const d = card(u.cardId);
   const mine = u.owner === ME;
-  const canAct = mine && s.active === ME && s.phase === 'battle' && !u.acted && legalActions(s).some((a) => a.type === 'act' && a.unit === u.uid);
+  const canAct = mine && s.active === ME && s.phase === 'battle' && legalActions(s).some((a) => a.type === 'act' && a.unit === u.uid);
   // acted state only means something for the side whose turn it is
   const acted = u.owner === s.active && s.phase === 'battle' && (u.acted || (mine && !canAct));
   const st = u.statuses.map((x) => x.k);

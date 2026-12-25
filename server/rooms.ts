@@ -10,7 +10,7 @@ import { randInt } from '../engine/rng';
 import { randomBytes, randomInt } from 'node:crypto';
 import { apply, createGame } from '../engine/game';
 import { defaultTrapCells } from '../engine/legal';
-import { viewFor } from '../engine/view';
+import { viewFor,publicEvents,decodeAction } from '../engine/view';
 import { validateDeck } from '../engine/deck';
 import type { Action, GameEvent, GameState, PlayerId } from '../engine/types';
 
@@ -225,7 +225,7 @@ export class Lobby {
       if (action.type === 'act' && action.path && (!Array.isArray(action.path) || action.path.length > 90))
         throw Error('Invalid path');
     }
-    this.applyFor(w.room, { ...action, player: w.seat } as Action);
+    this.applyFor(w.room, decodeAction(w.room.state,w.seat,{ ...action, player: w.seat } as Action));
   }
 
   /** The only path that changes a room's state. Throws (state unchanged) on an illegal action. */
@@ -274,7 +274,7 @@ export class Lobby {
     room.seats[p]?.conn?.send({
       t: 'state',
       view: viewFor(room.state!, p),
-      events,
+      events:publicEvents(room.state!,p,events),
       deadline: room.deadline,
       seat: p,
     });

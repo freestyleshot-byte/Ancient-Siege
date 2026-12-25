@@ -11,6 +11,7 @@ export function harnessMove(s: GameState, h: { rng: number }): Action {
   const p = s.active;
   const opp: PlayerId = p === 0 ? 1 : 0;
   const acts = legalActions(s);
+    if (acts[0]?.type === 'useSpell' && ['Sustain', 'Decline'].includes(acts[0].ability)) return acts[0];
   if (s.phase === 'main1' || s.phase === 'main2') {
     const summons = acts.filter((a) => a.type === 'summon');
     const talent = acts.filter((a) => a.type === 'spendTalent');

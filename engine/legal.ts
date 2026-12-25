@@ -1,9 +1,9 @@
 // Enumerates legal actions for the active player. Used by bots and the headless harness.
 import { isLava, onOwnHalf } from './board';
 import { card } from './cards';
-import { abilitiesOf, def, equipAbilities } from './interp';
+import { effectsOf,modsOn,abilitiesOf, def, equipAbilities } from './interp';
 import type { Aim } from './types';
-import { abilityBlock, canAttack, canLandAt, castBlock, getUnit, reachable, summonBlock, summonCells, trapSetBlock } from './game';
+import { SUSTAIN_COST,apply,abilityBlock, canAttack, canLandAt, castBlock, getUnit, reachable, summonBlock, summonCells, trapSetBlock } from './game';
 import type { Action, Cell, GameState, PlayerId, Target } from './types';
 
 export function attackTargets(s: GameState, uid: string, from: Cell): Target[] {
@@ -35,7 +35,8 @@ export function unitActions(s: GameState, uid: string): Action[] {
       const pu = tmp.units.find((x) => x.uid === uid)!;
       const actives = [...abilitiesOf(pu), ...equipAbilities(tmp, pu).map((x) => x.ability)].filter((a) => a.kind === 'active');
       for (const { name, target } of actives) for (const aim of aims(tmp, pu.owner, end).filter((x) => aimFits(target, x))) {
-        if (!abilityBlock(tmp, pu, name, aim, 'active')) out.push({ type: 'act', player: u.owner, unit: uid, path, land, ability: name, aim });
+        const options = name==='Jolly Cooperation' ? tmp.players[pu.owner].hand.filter(c=>card(c.cardId).cls==='hero').map(c=>({...aim,card:c.uid})) : [aim]
+        for(const chosen of options)if (!abilityBlock(tmp, pu, name, chosen, 'active')) out.push({ type: 'act', player: u.owner, unit: uid, path, land, ability: name, aim:chosen });
       }
     }
   }
@@ -73,6 +74,12 @@ export function legalActions(s: GameState): Action[] {
   if (s.phase === 'setup') return [];
   const ps = s.players[p];
   const out: Action[] = [];
+  const due=ps.spells.find(sp=>s.flags['sustain:'+sp.card.uid]===s.turn)
+  if(due){
+    if(ps.ancientHp>SUSTAIN_COST)out.push({type:'useSpell',player:p,card:due.card.uid,ability:'Sustain'})
+    out.push({type:'useSpell',player:p,card:due.card.uid,ability:'Decline'})
+    return out
+  }
   if (s.phase === 'main1' || s.phase === 'main2') {
     const cells = summonCells(s, p);
     const seen = new Set<string>();
@@ -80,15 +87,41 @@ export function legalActions(s: GameState): Action[] {
       const def = card(ci.cardId);
       if (seen.has(ci.cardId)) continue; // identical copies give identical actions
       seen.add(ci.cardId);
+      if(def.kind==='monster'){
+        const allies=s.units.filter(u=>u.owner===p)
+        if(def.types?.includes('Dragon'))for(const egg of allies.filter(u=>u.tokenOf?.name==='Dragon Egg')){
+          const a:Action={type:'summon',player:p,card:ci.uid,tribute:egg.uid,at:egg.pos}
+          try{apply(s,a);out.push(a)}catch{/* cap */}
+        }
+        if(def.attribute==='Dark'&&(def.level??0)>=5&&s.players.some(x=>x.field?.cardId==='the-abyss')&&s.flags['abyss:'+p]!==ps.turnsTaken){
+          for(const first of allies)for(const second of (def.level??0)>=7?allies.filter(u=>u!==first):[undefined]){
+            const a:Action={type:'summon',player:p,card:ci.uid,at:first.pos,tributes:second?[first.uid,second.uid]:[first.uid]}
+            try{apply(s,a);out.push(a)}catch{/* cap */}
+          }
+        }
+      }
       if (def.kind === 'monster' && !summonBlock(s, p, ci.cardId)) {
-        for (const at of cells) out.push({ type: 'summon', player: p, card: ci.uid, at });
+        const tribute=effectsOf(ci.cardId).tribute
+        if(tribute){
+          for(const u of s.units)if(u.owner===p&&u.cardId===tribute.of&&!summonBlock(s,p,ci.cardId,u.uid))
+            out.push({type:'summon',player:p,card:ci.uid,at:u.pos,tribute:u.uid})
+        }else for (const at of cells) out.push({ type: 'summon', player: p, card: ci.uid, at });
       }
       if (def.kind === 'spell') {
         for (const aim of aims(s, p)) if (!castBlock(s, p, ci, aim)) out.push({ type: 'cast', player: p, card: ci.uid, aim });
       }
     }
   }
+  for(const slot of ps.spells){
+    if(slot.card.cardId==='corruption' && slot.castTurn!==s.turn && s.flags[slot.card.uid+':Raise the Dead']!==ps.turnsTaken)
+      {
+        const choice:Action={type:'useSpell',player:p,card:slot.card.uid,ability:'Raise the Dead'}
+        try{apply(s,choice);out.push(choice)}catch{/* no summon available */}
+      }
+  }
   if (s.phase === 'battle') {
+    for(const u of s.units)if(u.owner===p&&u.acted&&!u.summonedInMain2&&u.attacksMade>0&&modsOn(s,u).some(m=>(m.attacksPerTurn??1)>u.attacksMade))
+      for(const attack of attackTargets(s,u.uid,u.pos))out.push({type:'act',player:p,unit:u.uid,attack})
     for (const u of s.units) if (u.owner === p && !u.acted && !u.summonedInMain2) out.push(...unitActions(s, u.uid));
   }
   for (const u of s.units) {
