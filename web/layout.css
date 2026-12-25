@@ -259,3 +259,4 @@ input { font: inherit; font-size: 16px; width: 7em; text-transform: uppercase; p
 .ring { position: fixed; z-index: 1; border: 3px solid var(--hl-select); border-radius: 8px; box-shadow: 0 0 18px var(--hl-select); pointer-events: none; animation: ready 1.4s infinite; }
 .hud .hint { color: var(--hl-select); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .botinfo { font-size: 16px; line-height: 1.3; color: var(--text); min-height: 2.6em; } .botinfo b { color: var(--accent); }
+.menu-in { margin-block: auto; min-width: 0; } .menu { align-items: flex-start; } .menu details { flex: 1; } .menu summary { cursor: pointer; }
