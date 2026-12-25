@@ -95,3 +95,19 @@ Goodstuff's win rate goes up, not down, because the best Commons beat the Elites
 A joint limit on Elite + Hero + Boss (12 or 8) gave 83% and 84% on greedy.
 `sim/ablate.ts` (greedy, base 66%): replacing Goodstuff's four main Commons with ordinary ones drops it to 31%; its Elites, to 50%.
 No rule or card was changed.
+
+## Tested, not adopted: a limit on monster types per deck (2026-12-25)
+
+Rule tried: pick N types (or attributes); every monster must have at least one. `sim/typecap.ts` searches for the strongest pile that still fits.
+
+| Limit | Best pile found (greedy, 144 duels) |
+|---|---|
+| none | 98% |
+| 1 / 2 / 3 types | 93 / 99 / 97% |
+| 1 / 2 / 3 attributes | 94 / 99 / 99% |
+
+Positional, 90 duels each: no limit 100%, 2 types 98%. Fire and Flying lose 16 and 12 cards at 2 types.
+**Finding:** the no-limit pile is 5 each of Carrion Swarm, Brood Mother, Giant Rat, Serpent Priest and Leviathan Spawn, which patches 1-10 buffed to 1.55-2.0x.
+**Tried in a scratch copy, waiting for Minh:** cap each Common's ATK + HP by Level (L1 2000, L2 3200, L3 3800, L4 4300, L5 4700).
+Best pile: 78% greedy, 83% positional (90 duels). Adding a type limit on top changes little (74-76% greedy, 81% positional).
+Side effect (greedy, 126 duels per deck): Fire 33%, Undead 33%, Demons 30%, Priests 37%, Goodstuff 80%, so those themes need help afterwards.
