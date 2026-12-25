@@ -63,6 +63,10 @@ describe('PvP lobby', () => {
     }
     expect(r.state!.phase).toBe('over');
     expect(a.last('state').view.winner).toBe(r.state!.winner);
+    const before = b.got.length;
+    lobby.leave(a);
+    expect(b.got).toHaveLength(before);
+    expect(b.last('state').view.winner).toBe(r.state!.winner);
     if (r.timer) clearTimeout(r.timer);
   }, 60_000);
 });

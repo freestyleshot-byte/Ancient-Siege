@@ -23,8 +23,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'crystal-dragon-malix': { abilities: [
     { name: 'Crystal Breath', kind: 'active', target: 'direction', do: [
       { v: 'deal', to: { line: 3, who: 'enemies', diagonal: true }, amount: { pct: 100, of: 'self', stat: 'atk' }, tags: ['magic', 'crystal'] },
-      { v: 'restrict', to: { line: 3, who: 'enemies', diagonal: true }, status: 'crystallised', turns: 1 },
-      { v: 'later', when: 'opponentEndPhase', do: [{ v: 'destroy', to: { field: 'enemies' }, marked: 'crystallised' }] },
+      { v: 'later', when: 'opponentEndPhase', do: [{ v: 'destroy', to: { line: 3, who: 'enemies', diagonal: true } }] },
     ] },
     { name: 'Master Sorcery', kind: 'passive', mods: { extraSpellsPerTurn: 1 } },
   ] },
@@ -50,7 +49,7 @@ export const EFFECTS: Record<string, CardEffects> = {
     { name: 'Scream of Terror', kind: 'active', target: 'none', do: [
       { v: 'restrict', to: { area: 'blast3', of: 'self', who: 'enemies' }, status: 'noAct', turns: 1 }] },
   ] },
-  'darkwraith': { abilities: [{ name: 'Dark Hand', kind: 'passive', on: 'killedUnit', do: [
+  'darkwraith': { abilities: [{ name: 'Dark Hand', kind: 'passive', on: 'killedUnit', battleOnly: true, do: [
     { v: 'if', cond: { targetIs: { cls: ['hero'] } }, do: [{ v: 'resource', who: 'me', talent: 1, steal: true }] }] }] },
   'mass-of-souls': { abilities: [{ name: 'Ooze Attack', kind: 'passive', on: 'hitUnit', do: [{ v: 'modify', to: 'target', stat: 'speed', amount: -1 }] }] },
   'undead-dragon': { abilities: [infects(15)] },
@@ -78,7 +77,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'skeleton-beast': { abilities: [] },
   'bloathead': { abilities: [] },
   'four-ministers': { abilities: [
-    { name: 'Life Drain', kind: 'passive', on: 'killedUnit', do: [
+    { name: 'Life Drain', kind: 'passive', on: 'killedUnit', battleOnly: true, do: [
       { v: 'if', cond: { targetIs: { cls: ['hero'] } }, do: [{ v: 'resource', who: 'me', talent: 1, steal: true }] }] },
     { name: 'Self-sacrifice', kind: 'anytime', charges: 3, cost: { talent: 1 }, do: [{ v: 'heal', to: 'self', amount: { pct: 100, of: 'self', stat: 'maxHp' } }] },
   ] },
@@ -170,7 +169,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'crow': { abilities: [] },
   'basilisk': { abilities: [{ handled: true, name: 'Fog Spew', kind: 'active', perTurn: 1, target: 'none', do: [
     { v: 'restrict', to: { area: 'adjacent', of: 'self', who: 'enemies' }, status: 'mist', turns: 1 },
-    { v: 'later', when: 'nextOwnEndPhase', do: [{ v: 'destroy', to: { field: 'enemies' } }] }],
+    { v: 'later', when: 'nextOwnEndPhase', do: [{ v: 'destroy', to: { area: 'adjacent', of: 'cell', who: 'enemies' } }] }],
     notes: 'mist is on cells; enemies inside at that End Phase are destroyed' }] },
 
   // ------------------------------------------------------------------ Dragon
@@ -187,7 +186,7 @@ export const EFFECTS: Record<string, CardEffects> = {
       notes: 'permanent for the rest of the duel' },
   ] },
   'wyrmling': { abilities: [{ name: 'Hatchling', kind: 'passive', on: 'destroyed', do: [
-    { v: 'draw', count: 1, from: 'graveyard', filter: { kind: 'monster', filter: { types: ['Dragon'] } } }] }] },
+    { v: 'draw', count: 1, from: 'graveyard', filter: { battleDeath: true, kind: 'monster', filter: { types: ['Dragon'] } } }] }] },
   'young-drake': { abilities: [] },
   'fledgling-wyvern': { abilities: [{ handled: true, name: 'Last Clutch', kind: 'passive', on: 'destroyed', do: [
     { v: 'summon', what: { token: { name: 'Dragon Egg', atk: 0, hp: 1000, speed: 0, cannotAct: true } }, where: 'sameCell', count: 1 }],
@@ -222,8 +221,8 @@ export const EFFECTS: Record<string, CardEffects> = {
   ] },
   'executioner-johann': { abilities: [
     { name: 'Holy Slam', kind: 'active', target: 'none', do: [
-      { v: 'modify', to: 'self', stat: 'atk', amount: { per: 'enemiesAroundSelf', each: 200 } },
-      { v: 'deal', to: { area: 'blast3', of: 'self', who: 'enemies' }, amount: { pct: 100, of: 'self', stat: 'atk' } }] },
+      { v: 'deal', to: { area: 'blast3', of: 'self', who: 'enemies' }, amount: { pct: 100, of: 'self', stat: 'atk' },
+        onHit: [{ v: 'modify', to: 'self', stat: 'atk', amount: 200 }] }] },
     { name: 'Cannibalism', kind: 'passive', on: 'killedUnit', do: [{ v: 'if', cond: { targetIs: { types: ['Undead', 'Human'] } }, do: [
       { v: 'heal', to: 'self', amount: { pct: 100, of: 'victim', stat: 'baseHp' } }, { v: 'modify', to: 'self', stat: 'atk', amount: 800 }] }] },
     { name: 'Duo', kind: 'passive', on: 'allyDestroyed', do: [{ v: 'if', cond: { victimIs: { nameHas: 'Dragon Slayer Dietrich' } }, do: [
@@ -283,7 +282,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'dragon-king-greataxe': { spell: { equipTo: warrior }, abilities: [{ name: 'Dragon King Greataxe', kind: 'passive', mods: { atk: 500 }, on: 'hitUnit', do: [
     { v: 'knockBack', to: 'target', from: 'self' }] }] },
   'the-great-swamp': { spell: {}, abilities: [{ name: 'The Great Swamp', kind: 'passive', fieldAura: { who: 'all', filter: { notTypes: ['Reptile', 'Insect', 'Rock', 'Flying'] }, mods: { speed: -1 } },
-    notes: 'Infection 10 after 2 turns in the swamp: not built yet' }] },
+    notes: 'Infection 10 after more than two creator end phases. Terrain and field slow share one source.' }] },
   'eagle-shield': { spell: { equipTo: warrior }, abilities: [{ handled: true, name: 'Eagle Shield', kind: 'passive', mods: { immune: ['ranged'], speed: -1 }, notes: 'halves ATK' }] },
   'power-within': { spell: { equipTo: { cls: ['hero'], enemyToo: true }, duration: 4 }, abilities: [{ name: 'Power Within', kind: 'passive', mods: { atk: { pct: 40, of: 'host', stat: 'baseAtk' } } },
     { name: 'Power Within drain', kind: 'passive', on: 'ownEndPhase', do: [{ v: 'deal', to: 'host', amount: { pct: 30, of: 'host', stat: 'maxHp' }, tags: ['effect'] }] }] },

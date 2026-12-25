@@ -39,7 +39,9 @@ with sync_playwright() as pw:
   if int(time.time()-start)%20==0: print(action,p.locator('body').inner_text()[:120])
   pages[0].wait_for_timeout(220)
  for p in pages:
-  print(p.locator('body').inner_text()[-350:])
+  p.get_by_text('Back to menu',exact=True).wait_for()
+  p.get_by_text('Packs earned:').wait_for()
+  print(p.locator('.modal').inner_text())
   p.get_by_text('Back to menu').click()
   p.get_by_text('Open pack (0)',exact=True).wait_for(state='detached')
   p.get_by_text('Open pack (').click()

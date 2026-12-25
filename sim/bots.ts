@@ -168,10 +168,11 @@ export function makeChooser(rawScore: Scorer, opts: { maxBattleOptions?: number;
   return (s: GameState, f: GameState, h: { rng: number }): Action => {
     const me = s.active;
     const acts = legalActions(s);
+    if (acts[0]?.type === 'useSpell' && ['Sustain', 'Decline'].includes(acts[0].ability)) return acts[0];
     const base = score(f, me);
     if (s.phase === 'battle') {
       // act with one unit at a time, the one closest to the enemy first
-      const ready = s.units.filter((u) => u.owner === me && !u.acted && !u.summonedInMain2)
+      const ready = s.units.filter((u) => u.owner === me && (!u.acted || acts.some(a=>a.type==='act'&&a.unit===u.uid)) && !u.summonedInMain2)
         .sort((a, b) => manhattan(a.pos, ancientCell(other(me))) - manhattan(b.pos, ancientCell(other(me))));
       for (const u of ready) {
         let options = acts.filter((a) => a.type === 'act' && a.unit === u.uid);

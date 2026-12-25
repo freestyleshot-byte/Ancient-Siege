@@ -51,7 +51,7 @@ export type StatusKind =
 
 /** The verbs. */
 export type Verb =
-  | { v: 'deal'; to: Sel; amount: Amount; tags?: Tag[]; noRetaliation?: boolean; onKill?: Verb[] }
+  | { v: 'deal'; to: Sel; amount: Amount; tags?: Tag[]; noRetaliation?: boolean; onHit?: Verb[]; onKill?: Verb[] }
   | { v: 'flag'; set: string }
   | { v: 'destroyCards'; count: number; of: 'opponent' }
   | { v: 'heal'; to: Sel; amount: Amount }
@@ -79,7 +79,7 @@ export type SummonWhat =
   | { card: string | CardFilter; from: ('deck' | 'hand' | 'graveyard')[] }
   | { copyOf: 'target' | 'self'; asToken: true };
 
-export interface CardFilter { id?: string; uid?: string; kind?: 'monster' | 'spell' | 'trap'; nameHas?: string; textHas?: string; filter?: Filter }
+export interface CardFilter { battleDeath?: boolean; id?: string; uid?: string; kind?: 'monster' | 'spell' | 'trap'; nameHas?: string; textHas?: string; filter?: Filter }
 
 export type Cond =
   | { onLava: true }
@@ -125,6 +125,7 @@ export interface Ability {
   on?: Trigger;
   every?: number;                // fires every N own turns (Titanium Demon, Forced Landing)
   cooldown?: number;             // own turns between uses
+  battleOnly?: boolean;
   perDuel?: number;
   perTurn?: number;
   charges?: number;

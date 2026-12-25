@@ -10,7 +10,7 @@ import { toDeckList, validateDeck, type DeckList } from './deck';
 import type { Ability } from './effects';
 import {
   abilitiesOf, atkOf, def, destroyUnit, effectsOf, endPhaseUpkeep, equipAbilities, FIELD_CAP, fieldCount, fire, getUnit, hasMod, hasStatus,
-  hitUnit, matches, maxHpOf, modsOn, newUnit, other, placeUnit, runVerbs, speedOf, startTurnUpkeep, unitAt, type Ctx,
+  clearExposure, healCity, hitUnit, matches, maxHpOf, modsOn, newUnit, other, placeUnit, runVerbs, speedOf, startTurnUpkeep, unitAt, type Ctx,
 } from './interp';
 import { randInt, shuffle } from './rng';
 import {
@@ -22,6 +22,7 @@ import {
 export const ANCIENT_HP = Number((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AS_ANCIENT_HP ?? 12000);
 export const HAND_LIMIT = 7;
 export const BOSS_FIELD_CAP = 2;
+export const SUSTAIN_COST=Math.floor(ANCIENT_HP*0.05)
 export const LAST_STAND_HP = ANCIENT_HP / 4; // 3000 at 12000 HP
 export const SPELL_CELLS = 5;
 
@@ -178,6 +179,16 @@ function endGame(s: GameState, winner: PlayerId, reason: string, ev: GameEvent[]
   ev.push({ t: 'gameOver', winner, reason });
 }
 
+function consumeCrystalWeapon(s: GameState, a: Unit) {
+  // Crystalized Weapon: destroyed after one attack, and the monster cannot attack again
+  const cw = s.players[a.owner].spells.find((x) => x.host === a.uid && x.card.cardId === 'crystalized-weapon');
+  if (cw && getUnit(s, a.uid)) {
+    s.players[a.owner].spells = s.players[a.owner].spells.filter((x) => x !== cw);
+    s.players[a.owner].graveyard.push(cw.card);
+    a.statuses.push({ k: 'noAttack', left: 99, owner: a.owner });
+  }
+}
+
 function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: { noRetaliation?: boolean } = {}) {
   const atk = atkOf(s, a);
   a.attacksMade += 1;
@@ -185,6 +196,7 @@ function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: 
     const close = attackKind(a) === 'ranged' && adjacent(a.pos, ancientCell(t.ancient));
     ev.push({ t: 'attack', unit: a.uid, target: t });
     damageAncient(s, t.ancient, close ? Math.floor(atk * 0.25) : atk, ev);
+    consumeCrystalWeapon(s, a);
     return;
   }
   const d = getUnit(s, t.unit)!;
@@ -199,13 +211,7 @@ function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: 
       onHitSpecials(s, a, d, ev);
     }
   }
-  // Crystalized Weapon: destroyed after one attack, and the monster cannot attack again
-  const cw = s.players[a.owner].spells.find((x) => x.host === a.uid && x.card.cardId === 'crystalized-weapon');
-  if (cw && getUnit(s, a.uid)) {
-    s.players[a.owner].spells = s.players[a.owner].spells.filter((x) => x !== cw);
-    s.players[a.owner].graveyard.push(cw.card);
-    a.statuses.push({ k: 'noAttack', left: 99, owner: a.owner });
-  }
+  consumeCrystalWeapon(s, a);
   // Bat Wing Demon: must land for 1 turn after it attacks
   const fl = effectsOf(a.cardId).forcedLanding;
   if (fl && fl.every === 0 && getUnit(s, a.uid)) { a.airborne = false; a.statuses.push({ k: 'grounded', left: 1, owner: a.owner }); }
@@ -234,7 +240,9 @@ function onHitSpecials(s: GameState, a: Unit, d: Unit, ev: GameEvent[]) {
 function triggerTrap(s: GameState, u: Unit, at: Cell, ev: GameEvent[]): boolean {
   const owner = other(u.owner);
   const enemy = s.players[owner];
-  const slot = enemy.traps.find((t) => t.card && t.coord && eq(t.coord, at));
+  const slot = enemy.traps.find(t=>t.card && t.coord &&
+    !['undertow','net-of-thorns'].includes(t.card.cardId) &&
+    (t.card.cardId==='toll-of-the-bridge'?isBridge(at)&&t.coord.c===at.c:eq(t.coord,at)))
   if (!slot) return false;
   const ci = slot.card!;
   ev.push({ t: 'trap', owner, cardId: ci.cardId, at, unit: u.uid });
@@ -262,6 +270,7 @@ function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEv
   for (let i = 0; i < path.length; i++) {
     const p = path[i];
     u.pos = p;
+    clearExposure(s,u);
     const last = i === path.length - 1;
     const touches = !isAirborne(u) || (land && last);                  // airborne passes over traps (8.5)
     if (touches) {
@@ -308,7 +317,7 @@ function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEv
       const ci = net.card!;
       net.card = null; net.revealed = true; enemy.graveyard.push(ci);
       ev.push({ t: 'trap', owner: other(u.owner), cardId: ci.cardId, at: net.coord, unit: u.uid });
-      runTrap(s, ci, other(u.owner), net.coord!, u, ev);
+      if(!modsOn(s,u).some(m=>m.immune?.includes('trap')))runTrap(s, ci, other(u.owner), net.coord!, u, ev);
       trapped = true;
     }
   }
@@ -421,8 +430,10 @@ export function castBlock(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | un
     if (modsOn(s, u).some((m) => m.immune?.includes('spell')) && u.owner !== p) return 'immune to spells';
   }
   const tgt = aim?.unit ? getUnit(s, aim.unit) : undefined;
-  if (tgt && tgt.owner !== p && s.players[tgt.owner].field?.cardId === 'crystal-cave' && def(tgt).name.includes('Crystal')
+  if (tgt?.owner === p && ps.field?.cardId === 'crystal-cave' && !s.units.some(x => x.owner === p && def(x).name.includes('Crystal'))) return 'Crystal Cave needs a friendly Crystal monster';
+  if (tgt && tgt.owner !== p && !s.players[tgt.owner].spellsNegated && s.players[tgt.owner].field?.cardId === 'crystal-cave' && def(tgt).name.includes('Crystal')
     && s.units.some((x) => x.owner === tgt.owner && def(x).name.includes('Crystal'))) return 'Crystal Cave protects that monster';
+  if(ci.cardId==='bountiful-sunlight'&&!tgt&&!aim?.cell)return 'choose a healing center'
   if (ci.cardId === 'swarm') {
     const u = aim?.unit ? getUnit(s, aim.unit) : undefined;
     if (!u || u.owner !== p || (def(u).level ?? 0) > 2) return 'choose your Level 1 or 2 monster';
@@ -436,7 +447,10 @@ export function castBlock(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | un
     if (!u || u.owner !== p || !u.talent) return 'choose your Hero with its Talent unlocked';
   }
   if (ci.cardId === 'call-of-the-haunted' && !hauntCandidates(s, p).length) return 'no Level 1-2 Warrior in your Graveyard with a corpse on the field';
-  if (ci.cardId === 'divine-blessing' && !ps.graveyard.some((c) => card(c.cardId).kind === 'monster')) return 'no monster in your Graveyard';
+  if (ci.cardId === 'divine-blessing') {
+    if (!ps.graveyard.some(c=>card(c.cardId).kind==='monster' && (!aim?.card||c.uid===aim.card))) return 'choose a fallen monster in your Graveyard';
+    if (fieldCount(s,p)>=FIELD_CAP || ![1,2,3,4,5].some(c=>!unitAt(s,{c,r:summonRow(p)})))return 'no room to resurrect on your summon row';
+  }
   return null;
 }
 
@@ -460,7 +474,7 @@ function cast(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | undefined, ev:
     : undefined;
   ps.spells.push({ card: ci, host, left: sp.duration, charges, castTurn: s.turn });
   const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
-  const ctx: Ctx = { player: p, srcCard: ci.cardId, target, cell: aim?.cell ?? target?.pos, host: host && host !== 'ancient' ? getUnit(s, host) : undefined };
+  const ctx: Ctx = { player: p, srcCard: ci.cardId, selection:ci.cardId==='divine-blessing'?aim?.card:undefined, target, cell: aim?.cell ?? target?.pos, host: host && host !== 'ancient' ? getUnit(s, host) : undefined };
   // Equip and continuous spells act through their mods and triggers; one-shot spells run now.
   if (!sp.equipTo) {
     for (const ab of fx.abilities) if (!ab.on && ab.do && ab.kind === 'passive') runVerbs(s, ab.do, ctx, ev, ci.uid);
@@ -519,9 +533,10 @@ export function abilityBlock(s: GameState, u: Unit, name: string, aim: Aim | und
   if (ab.target === 'anyUnit' && !t) return 'choose a monster';
   if (t && ab.range && manhattan(u.pos, t.pos) > ab.range) return 'out of range';
   if (ab.target === 'cell' && (!aim?.cell || (ab.range && manhattan(u.pos, aim.cell) > ab.range))) return 'choose a cell in range';
-  if (ab.target === 'direction' && (!aim?.dir || Math.abs(aim.dir.c) > 1 || Math.abs(aim.dir.r) > 1 || (!aim.dir.c && !aim.dir.r))) return 'choose a direction';
+  if (ab.target === 'direction' && (!aim?.dir || !Number.isInteger(aim.dir.c) || !Number.isInteger(aim.dir.r) || Math.abs(aim.dir.c) > 1 || Math.abs(aim.dir.r) > 1 || (!aim.dir.c && !aim.dir.r))) return 'choose a direction';
   if (u.cardId === 'infested-ghoul' && t && !matches(t, { types: ['Undead', 'Human'] })) return 'Undead or Human only';
   if (u.cardId === 'crow-demon' && t && def(t).cls !== 'hero') return 'Hero monsters only';
+  if(name==='Arcane Knowledge' && !s.players[other(u.owner)].graveyard.some(c=>card(c.cardId).kind==='spell' && (!aim?.card||aim.card===c.uid)))return 'choose an opposing Graveyard spell';
   if (name === 'Dive Bomb' && t && !freeNeighbour(s, t.pos)) return 'no empty cell next to the target';
   if (name === 'Jolly Cooperation') {
     const h = s.players[u.owner].hand.find((c) => c.uid === aim?.card);
@@ -555,7 +570,7 @@ function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, e
   const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
   ev.push({ t: 'ability', unit: u.uid, name, aim });
   if (name === 'Dive Bomb' && target) { u.pos = freeNeighbour(s, target.pos, u.pos)!; u.airborne = false; }
-  const ctx: Ctx = { player: u.owner, self: u, target, cell: aim?.cell, dir: aim?.dir, host: spellUid ? u : undefined };
+  const ctx: Ctx = { player: u.owner, self: u, target, selection:name==='Arcane Knowledge'?aim?.card:undefined, cell: aim?.cell, dir: aim?.dir, host: spellUid ? u : undefined };
   if (name === 'Dig' && hasStatus(u, 'underground')) {                // surfacing; must stay up 2 turns (cooldown)
     u.statuses = u.statuses.filter((x) => x.k !== 'underground');
     ev.push({ t: 'surfaced', unit: u.uid });
@@ -563,7 +578,6 @@ function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, e
   }
   if (ab.do) runVerbs(s, ab.do, ctx, ev, spellUid ?? u.uid);
   specialAbility(s, u, name, aim, ev);
-  // Holy Slam / Hammer Time growth
   if (spellUid) {
     const slot = ps.spells.find((x) => x.card.uid === spellUid);
     if (slot && slot.charges !== undefined) {
@@ -639,7 +653,7 @@ export function apply(input: GameState, action: Action): Result {
     if (action.cells.length !== 3) fail('place exactly 3 traps');
     if (new Set(action.cells.map(key)).size !== 3) fail('each trap needs its own cell');
     action.cells.forEach((c, i) => {
-      if (!onOwnHalf(action.player, c) || !onPlayfield(c)) fail(`${key(c)} is not on your half`);
+      if (!Number.isInteger(c.c) || !Number.isInteger(c.r) || !onOwnHalf(action.player, c) || !onPlayfield(c)) fail(`${key(c)} is not on your half`);
       const tb = ps.traps[i].card && trapSetBlock(ps.traps[i].card!.cardId, c, action.player,
         action.cells.slice(0, i).map((cell, j) => ({ cardId: ps.traps[j].card?.cardId, cell })));
       if (tb) fail(tb);
@@ -656,6 +670,23 @@ export function apply(input: GameState, action: Action): Result {
   const ps = s.players[p];
   const main = s.phase === 'main1' || s.phase === 'main2';
 
+  const due=ps.spells.filter(sp=>s.flags['sustain:'+sp.card.uid]===s.turn)
+  if(due.length&&p===s.active){
+    if(action.type==='useSpell'&&action.card===due[0].card.uid&&action.ability==='Sustain'){
+      if(ps.ancientHp<=SUSTAIN_COST)fail('not enough Ancient HP')
+      ps.ancientHp-=SUSTAIN_COST
+      delete s.flags['sustain:'+action.card]
+      checkLastStand(s,p,ev)
+      return {state:s,events:ev}
+    }
+    if(action.type!=='endTurn'&&!(action.type==='useSpell'&&action.card===due[0].card.uid&&action.ability==='Decline'))fail('resolve Sustain first')
+    for(const sp of action.type==='endTurn'?due:[due[0]]){
+      delete s.flags['sustain:'+sp.card.uid]
+      ps.spells.splice(ps.spells.indexOf(sp),1)
+      ps.graveyard.push(sp.card)
+    }
+    if(action.type==='useSpell')return {state:s,events:ev}
+  }
   switch (action.type) {
     case 'summon': {
       if (!main) fail('summon in a Main Phase');
@@ -665,10 +696,12 @@ export function apply(input: GameState, action: Action): Result {
       const d = card(ci.cardId);
       // The Abyss: once per turn, Tribute Summon a Dark monster at no Energy (L5-6: 1 tribute, L7-8: 2)
       if (action.tributes?.length) {
-        if (ps.field?.cardId !== 'the-abyss' && s.players[other(p)].field?.cardId !== 'the-abyss') fail('needs The Abyss');
+        if (!s.players.some(x=>!x.spellsNegated && x.field?.cardId==='the-abyss')) fail('needs The Abyss');
         if (d.attribute !== 'Dark' || (d.level ?? 0) < 5) fail('The Abyss tributes summon Level 5+ Dark monsters');
         if (s.flags[`abyss:${p}`] === ps.turnsTaken) fail('once per turn');
         const need = (d.level ?? 0) >= 7 ? 2 : 1;
+        if (d.kind !== 'monster') fail('tribute summon needs a monster');
+        if (new Set(action.tributes).size !== action.tributes.length) fail('choose distinct tributes');
         const ts = action.tributes.map((uid) => getUnit(s, uid));
         if (ts.length !== need || ts.some((t) => !t || t.owner !== p)) fail(`needs ${need} tribute(s) you control`);
         if (d.cls === 'boss' && s.units.filter((u) => u.owner === p && def(u).cls === 'boss').length >= BOSS_FIELD_CAP) fail('max 2 Bosses (7.4)');
@@ -689,6 +722,8 @@ export function apply(input: GameState, action: Action): Result {
       if (block) fail(block);
       const trib = effectsOf(ci.cardId).tribute;
       let at = action.at;
+      if(eggSummon&&fieldCount(s,p)>=FIELD_CAP)fail('your field is full')
+      if(eggSummon&&d.cls==='boss'&&s.units.filter(u=>u.owner===p&&def(u).cls==='boss').length>=BOSS_FIELD_CAP)fail('max 2 Bosses')
       if (eggSummon) {                                                 // Fledgling Wyvern, Last Clutch
         if (s.phase !== 'main1' && s.phase !== 'main2') fail('Main Phase only');
         at = egg!.pos;
@@ -712,14 +747,13 @@ export function apply(input: GameState, action: Action): Result {
         if (q) u.statuses.push({ k: 'quarry', left: 99, owner: p, src: q.uid });
       }
       fire(s, 'summoned', u, { player: p, self: u }, ev);
-      if (ps.field?.cardId === 'city-of-the-gods' && d.attribute === 'Light') {
-        for (const x of s.units) if (x.owner === p) x.hp = Math.min(maxHpOf(s, x), x.hp + 600);
-      }
+      healCity(s,u,ev);
       break;
     }
     case 'flipTrap': {                                                 // R4: Core Crystal only
       const slot = ps.traps[action.slot];
       if (!slot?.card || slot.card.cardId !== 'core-crystal') fail('only Core Crystal can be flipped by its owner');
+      if(slot.coord&&unitAt(s,slot.coord))fail('Core Crystal cell is occupied')
       const ci = slot.card;
       slot.card = null; slot.revealed = true; ps.graveyard.push(ci);
       runTrap(s, ci, p, slot.coord!, undefined, ev);
@@ -736,6 +770,7 @@ export function apply(input: GameState, action: Action): Result {
       break;
     }
     case 'useSpell': {                                                 // abilities on non-monster cards (Corruption)
+      if (ps.spellsNegated) fail('spells are negated');
       const slot = ps.spells.find((x) => x.card.uid === action.card);
       if (!slot) fail('that card is not on your field');
       const ab = effectsOf(slot.card.cardId).abilities.find((a) => a.name === action.ability && a.kind === 'anytime');
@@ -744,7 +779,14 @@ export function apply(input: GameState, action: Action): Result {
       if (ab.perTurn && s.flags[key_] === ps.turnsTaken) fail('once per turn');
       if (slot.castTurn === s.turn && slot.card.cardId === 'corruption') fail('not the turn it was equipped');
       s.flags[key_] = ps.turnsTaken;
+      const before=s.units.length
       runVerbs(s, ab.do ?? [], { player: p, srcCard: slot.card.cardId }, ev, slot.card.uid);
+      if(slot.card.cardId==='corruption'){
+        const raised=s.units[before]
+        if(!raised)fail('no eligible Undead or free summon cell')
+        raised.acted=false
+        raised.statuses.push({k:'noAttack',left:1,owner:p})
+      }
       break;
     }
     case 'nextPhase': {
@@ -776,7 +818,7 @@ export function apply(input: GameState, action: Action): Result {
       u.acted = true;
       const free = moveUnit(s, u, path, land, ev);
       if (!getUnit(s, u.uid)) break;
-      if (action.attack) {
+      if (action.attack && free) {
         if (!canAttack(s, u, u.pos, action.attack)) {
           if (free) fail('illegal attack target');
         } else {
@@ -825,6 +867,7 @@ export function apply(input: GameState, action: Action): Result {
       const excess = ps.hand.length - HAND_LIMIT;                      // 5.1
       if (excess > 0) {
         const chosen = (action.discard ?? []).slice(0, excess);
+        if (new Set(chosen).size !== chosen.length) fail('choose distinct discards');
         for (const uid of chosen) if (!ps.hand.some((c) => c.uid === uid)) fail('discard a card in hand');
         for (let i = ps.hand.length - 1; chosen.length < excess; i--) if (!chosen.includes(ps.hand[i].uid)) chosen.push(ps.hand[i].uid);
         for (const uid of chosen) ps.graveyard.push(...ps.hand.splice(ps.hand.findIndex((c) => c.uid === uid), 1));
@@ -839,6 +882,7 @@ export function apply(input: GameState, action: Action): Result {
       fail('unknown action');
   }
   for (const q of [0, 1] as PlayerId[]) if ((s.phase as string) !== 'over') checkLastStand(s, q, ev);
+  for (const u of s.units) clearExposure(s,u);
   return { state: s, events: ev };
 }
 

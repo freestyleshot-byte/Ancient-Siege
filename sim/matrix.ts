@@ -3,7 +3,7 @@ import { BOTS } from './bots';
 import { SEARCH_BOTS } from './search';
 import { playDuel, type Bot } from './duel';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-const [offset, workers, group = 'arch'] = process.argv.slice(2);
+const [offset, workers, group = 'arch', through = '300'] = process.argv.slice(2);
 const pool: Record<string, string[]> = group === 'arch' ? ARCHETYPE_DECKS : (await import('../cards/basic')).basic;
 const out = 'results/' + group + offset + '.jsonl';
 const done = new Set(
@@ -16,7 +16,7 @@ const done = new Set(
     : [],
 );
 let i = 0;
-for (let round = 0; round < 300; round++)
+for (let round = 0; round < Number(through); round++)
   for (const a in pool)
     for (const b in pool)
       if (a < b)
