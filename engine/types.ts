@@ -30,7 +30,7 @@ export interface CardDef {
 
 export interface Cell { c: number; r: number } // column 1-5, row 1-18
 
-export interface CardInst { uid: string; cardId: string; owner: PlayerId }
+export interface CardInst { battleDeath?: boolean; uid: string; cardId: string; owner: PlayerId }
 
 export interface Unit {
   uid: string;          // same uid as the card instance it came from; tokens get "tok:<n>"

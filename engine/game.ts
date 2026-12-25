@@ -179,6 +179,16 @@ function endGame(s: GameState, winner: PlayerId, reason: string, ev: GameEvent[]
   ev.push({ t: 'gameOver', winner, reason });
 }
 
+function consumeCrystalWeapon(s: GameState, a: Unit) {
+  // Crystalized Weapon: destroyed after one attack, and the monster cannot attack again
+  const cw = s.players[a.owner].spells.find((x) => x.host === a.uid && x.card.cardId === 'crystalized-weapon');
+  if (cw && getUnit(s, a.uid)) {
+    s.players[a.owner].spells = s.players[a.owner].spells.filter((x) => x !== cw);
+    s.players[a.owner].graveyard.push(cw.card);
+    a.statuses.push({ k: 'noAttack', left: 99, owner: a.owner });
+  }
+}
+
 function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: { noRetaliation?: boolean } = {}) {
   const atk = atkOf(s, a);
   a.attacksMade += 1;
@@ -186,6 +196,7 @@ function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: 
     const close = attackKind(a) === 'ranged' && adjacent(a.pos, ancientCell(t.ancient));
     ev.push({ t: 'attack', unit: a.uid, target: t });
     damageAncient(s, t.ancient, close ? Math.floor(atk * 0.25) : atk, ev);
+    consumeCrystalWeapon(s, a);
     return;
   }
   const d = getUnit(s, t.unit)!;
@@ -200,13 +211,7 @@ function resolveAttack(s: GameState, a: Unit, t: Target, ev: GameEvent[], opts: 
       onHitSpecials(s, a, d, ev);
     }
   }
-  // Crystalized Weapon: destroyed after one attack, and the monster cannot attack again
-  const cw = s.players[a.owner].spells.find((x) => x.host === a.uid && x.card.cardId === 'crystalized-weapon');
-  if (cw && getUnit(s, a.uid)) {
-    s.players[a.owner].spells = s.players[a.owner].spells.filter((x) => x !== cw);
-    s.players[a.owner].graveyard.push(cw.card);
-    a.statuses.push({ k: 'noAttack', left: 99, owner: a.owner });
-  }
+  consumeCrystalWeapon(s, a);
   // Bat Wing Demon: must land for 1 turn after it attacks
   const fl = effectsOf(a.cardId).forcedLanding;
   if (fl && fl.every === 0 && getUnit(s, a.uid)) { a.airborne = false; a.statuses.push({ k: 'grounded', left: 1, owner: a.owner }); }

@@ -129,8 +129,15 @@ export class Lobby {
     const w = this.where.get(c);
     if (!w) return;
     this.where.delete(c);
+    // A settled match stays settled when either player closes the results.
+    if (w.room.state?.phase === 'over') {
+      if (w.room.timer) clearTimeout(w.room.timer);
+      if (this.rooms.get(w.room.code) === w.room) this.rooms.delete(w.room.code);
+      w.room.seats[w.seat].conn = null;
+      return;
+    }
     w.room.disqualified = true;
-    if (this.db && w.room.state && w.room.state.phase !== 'over') {
+    if (this.db && w.room.state) {
       if (w.room.timer) clearTimeout(w.room.timer);
       this.rooms.delete(w.room.code);
       const remaining = w.room.seats[1 - w.seat]?.conn;
@@ -140,7 +147,7 @@ export class Lobby {
       }
       return;
     }
-    if (this.db && (w.room.bot || !w.room.state || w.room.state.phase === 'over')) {
+    if (this.db && (w.room.bot || !w.room.state)) {
       if (w.room.timer) clearTimeout(w.room.timer);
       this.rooms.delete(w.room.code);
     }

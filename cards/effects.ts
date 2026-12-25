@@ -49,7 +49,7 @@ export const EFFECTS: Record<string, CardEffects> = {
     { name: 'Scream of Terror', kind: 'active', target: 'none', do: [
       { v: 'restrict', to: { area: 'blast3', of: 'self', who: 'enemies' }, status: 'noAct', turns: 1 }] },
   ] },
-  'darkwraith': { abilities: [{ name: 'Dark Hand', kind: 'passive', on: 'killedUnit', do: [
+  'darkwraith': { abilities: [{ name: 'Dark Hand', kind: 'passive', on: 'killedUnit', battleOnly: true, do: [
     { v: 'if', cond: { targetIs: { cls: ['hero'] } }, do: [{ v: 'resource', who: 'me', talent: 1, steal: true }] }] }] },
   'mass-of-souls': { abilities: [{ name: 'Ooze Attack', kind: 'passive', on: 'hitUnit', do: [{ v: 'modify', to: 'target', stat: 'speed', amount: -1 }] }] },
   'undead-dragon': { abilities: [infects(15)] },
@@ -77,7 +77,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'skeleton-beast': { abilities: [] },
   'bloathead': { abilities: [] },
   'four-ministers': { abilities: [
-    { name: 'Life Drain', kind: 'passive', on: 'killedUnit', do: [
+    { name: 'Life Drain', kind: 'passive', on: 'killedUnit', battleOnly: true, do: [
       { v: 'if', cond: { targetIs: { cls: ['hero'] } }, do: [{ v: 'resource', who: 'me', talent: 1, steal: true }] }] },
     { name: 'Self-sacrifice', kind: 'anytime', charges: 3, cost: { talent: 1 }, do: [{ v: 'heal', to: 'self', amount: { pct: 100, of: 'self', stat: 'maxHp' } }] },
   ] },
@@ -186,7 +186,7 @@ export const EFFECTS: Record<string, CardEffects> = {
       notes: 'permanent for the rest of the duel' },
   ] },
   'wyrmling': { abilities: [{ name: 'Hatchling', kind: 'passive', on: 'destroyed', do: [
-    { v: 'draw', count: 1, from: 'graveyard', filter: { kind: 'monster', filter: { types: ['Dragon'] } } }] }] },
+    { v: 'draw', count: 1, from: 'graveyard', filter: { battleDeath: true, kind: 'monster', filter: { types: ['Dragon'] } } }] }] },
   'young-drake': { abilities: [] },
   'fledgling-wyvern': { abilities: [{ handled: true, name: 'Last Clutch', kind: 'passive', on: 'destroyed', do: [
     { v: 'summon', what: { token: { name: 'Dragon Egg', atk: 0, hp: 1000, speed: 0, cannotAct: true } }, where: 'sameCell', count: 1 }],
