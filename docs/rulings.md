@@ -81,3 +81,17 @@ Approved by Minh on 2026-12-20 ("all defaults"). Source: the plan doc's rulings 
 - **7.5 field cap**: 10 monsters a side, tokens and Special Summons now included. Dragon Egg and Core Crystal do not count. A Special Summon with no room does nothing.
 - **Besieged** (new, 7.1): while an enemy stands on your summon row, you may also summon on your second row.
 - Balance patch 10b: Small, Giant and Plague Rat and Brood Mother x1.85 (was x2.0), Skeleton Dog x1.7 / x1.8 (was x2.0), Pack Instinct 350 per neighbour (was 500).
+
+## Tested, not adopted: a limit on Elites per deck (2026-12-25)
+
+Minh asked for a test (`sim/elitecap.ts`, 30 duels per matchup). Decks over the limit swapped their extra Elites for the best Commons.
+Goodstuff's win rate goes up, not down, because the best Commons beat the Elites they replace:
+
+| Bot | No limit | 8 Elites | 6 | 4 |
+|---|---|---|---|---|
+| Greedy | 69% | 78% | 84% | 86% |
+| Positional | 76% | 86% | 87% | 93% |
+
+A joint limit on Elite + Hero + Boss (12 or 8) gave 83% and 84% on greedy.
+`sim/ablate.ts` (greedy, base 66%): replacing Goodstuff's four main Commons with ordinary ones drops it to 31%; its Elites, to 50%.
+No rule or card was changed.
