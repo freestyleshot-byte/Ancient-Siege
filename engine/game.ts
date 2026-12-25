@@ -447,7 +447,10 @@ export function castBlock(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | un
     if (!u || u.owner !== p || !u.talent) return 'choose your Hero with its Talent unlocked';
   }
   if (ci.cardId === 'call-of-the-haunted' && !hauntCandidates(s, p).length) return 'no Level 1-2 Warrior in your Graveyard with a corpse on the field';
-  if (ci.cardId === 'divine-blessing' && !ps.graveyard.some((c) => card(c.cardId).kind === 'monster')) return 'no monster in your Graveyard';
+  if (ci.cardId === 'divine-blessing') {
+    if (!ps.graveyard.some(c=>card(c.cardId).kind==='monster' && (!aim?.card||c.uid===aim.card))) return 'choose a fallen monster in your Graveyard';
+    if (fieldCount(s,p)>=FIELD_CAP || ![1,2,3,4,5].some(c=>!unitAt(s,{c,r:summonRow(p)})))return 'no room to resurrect on your summon row';
+  }
   return null;
 }
 
@@ -471,7 +474,7 @@ function cast(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | undefined, ev:
     : undefined;
   ps.spells.push({ card: ci, host, left: sp.duration, charges, castTurn: s.turn });
   const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
-  const ctx: Ctx = { player: p, srcCard: ci.cardId, target, cell: aim?.cell ?? target?.pos, host: host && host !== 'ancient' ? getUnit(s, host) : undefined };
+  const ctx: Ctx = { player: p, srcCard: ci.cardId, selection:ci.cardId==='divine-blessing'?aim?.card:undefined, target, cell: aim?.cell ?? target?.pos, host: host && host !== 'ancient' ? getUnit(s, host) : undefined };
   // Equip and continuous spells act through their mods and triggers; one-shot spells run now.
   if (!sp.equipTo) {
     for (const ab of fx.abilities) if (!ab.on && ab.do && ab.kind === 'passive') runVerbs(s, ab.do, ctx, ev, ci.uid);
@@ -533,6 +536,7 @@ export function abilityBlock(s: GameState, u: Unit, name: string, aim: Aim | und
   if (ab.target === 'direction' && (!aim?.dir || !Number.isInteger(aim.dir.c) || !Number.isInteger(aim.dir.r) || Math.abs(aim.dir.c) > 1 || Math.abs(aim.dir.r) > 1 || (!aim.dir.c && !aim.dir.r))) return 'choose a direction';
   if (u.cardId === 'infested-ghoul' && t && !matches(t, { types: ['Undead', 'Human'] })) return 'Undead or Human only';
   if (u.cardId === 'crow-demon' && t && def(t).cls !== 'hero') return 'Hero monsters only';
+  if(name==='Arcane Knowledge' && !s.players[other(u.owner)].graveyard.some(c=>card(c.cardId).kind==='spell' && (!aim?.card||aim.card===c.uid)))return 'choose an opposing Graveyard spell';
   if (name === 'Dive Bomb' && t && !freeNeighbour(s, t.pos)) return 'no empty cell next to the target';
   if (name === 'Jolly Cooperation') {
     const h = s.players[u.owner].hand.find((c) => c.uid === aim?.card);
@@ -566,7 +570,7 @@ function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, e
   const target = aim?.unit ? getUnit(s, aim.unit) : undefined;
   ev.push({ t: 'ability', unit: u.uid, name, aim });
   if (name === 'Dive Bomb' && target) { u.pos = freeNeighbour(s, target.pos, u.pos)!; u.airborne = false; }
-  const ctx: Ctx = { player: u.owner, self: u, target, cell: aim?.cell, dir: aim?.dir, host: spellUid ? u : undefined };
+  const ctx: Ctx = { player: u.owner, self: u, target, selection:name==='Arcane Knowledge'?aim?.card:undefined, cell: aim?.cell, dir: aim?.dir, host: spellUid ? u : undefined };
   if (name === 'Dig' && hasStatus(u, 'underground')) {                // surfacing; must stay up 2 turns (cooldown)
     u.statuses = u.statuses.filter((x) => x.k !== 'underground');
     ev.push({ t: 'surfaced', unit: u.uid });

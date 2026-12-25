@@ -218,7 +218,7 @@ export function hasMod<K extends keyof Mods>(s: GameState, u: Unit, k: K): boole
 
 export interface Ctx {
   player: PlayerId; self?: Unit; target?: Unit; host?: Unit; attacker?: Unit; victim?: Unit; killer?: Unit;
-  battle?: boolean; cell?: Cell; dir?: Cell; srcCard?: string;
+  selection?: string; battle?: boolean; cell?: Cell; dir?: Cell; srcCard?: string;
 }
 
 export interface Hit { amount: number; tags: Tag[]; by: PlayerId; src?: Unit; isAttack?: boolean }
@@ -585,7 +585,8 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
           const d = def(src);
           placeUnit(s, null, p, cell, ev, { name: d.name, atk: d.atk!, hp: d.hp!, speed: d.speed!, types: d.types }, src.cardId);
         } else {
-          const ci = takeCard(s, p, w.from, cardPred(w.card));
+          const eligible=cardPred(w.card);
+          const ci = takeCard(s,p,w.from,c=>eligible(c)&&(!ctx.selection||c.uid===ctx.selection));
           if (!ci) break;
           const u = placeUnit(s, ci, p, cell, ev);
           if (u && !v.canActNow) u.acted = true;
@@ -604,7 +605,7 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       for (let i = 0; i < v.count; i++) {
         let c: CardInst | null = null;
         if (!v.untilFound && (!v.from || (v.from === 'deck' && !v.filter))) c = s.players[who].deck.shift() ?? null;
-        else if (v.from === 'oppGraveyard') c = takeCard(s, other(p), ['graveyard'], cardPred(v.filter));
+        else if (v.from === 'oppGraveyard') c = takeCard(s, other(p), ['graveyard'], cardPred({...v.filter,uid:ctx.selection}));
         else c = takeCard(s, who, [v.from === 'graveyard' ? 'graveyard' : 'deck'],
           v.untilFound ? (x) => card(x.cardId).kind !== 'monster' : cardPred(v.filter));
         if (!c) { if (v.untilFound) shuffle(s, s.players[who].deck); break; }

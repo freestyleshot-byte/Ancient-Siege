@@ -108,7 +108,8 @@ export function legalActions(s: GameState): Action[] {
         }else for (const at of cells) out.push({ type: 'summon', player: p, card: ci.uid, at });
       }
       if (def.kind === 'spell') {
-        for (const aim of aims(s, p)) if (!castBlock(s, p, ci, aim)) out.push({ type: 'cast', player: p, card: ci.uid, aim });
+        const choices=ci.cardId==='divine-blessing'?ps.graveyard.filter(c=>card(c.cardId).kind==='monster').map(c=>({card:c.uid})):aims(s,p);
+        for (const aim of choices) if (!castBlock(s, p, ci, aim)) out.push({ type: 'cast', player: p, card: ci.uid, aim });
       }
     }
   }
@@ -128,7 +129,7 @@ export function legalActions(s: GameState): Action[] {
     if (u.owner !== p) continue;
     const anytime = [...abilitiesOf(u), ...equipAbilities(s, u).map((x) => x.ability)].filter((a) => a.kind === 'anytime');
     for (const a of anytime) {
-      const candidates = a.target === 'anyUnit' || a.target === 'allyUnit' || a.target === 'enemyUnit' ? aims(s, p).filter((x) => x?.unit) : [undefined];
+      const candidates = a.name==='Arcane Knowledge'?s.players[p===0?1:0].graveyard.filter(c=>card(c.cardId).kind==='spell').map(c=>({card:c.uid})):a.target === 'anyUnit' || a.target === 'allyUnit' || a.target === 'enemyUnit' ? aims(s, p).filter((x) => x?.unit) : [undefined];
       for (const aim of candidates) if (!abilityBlock(s, u, a.name, aim, 'anytime')) out.push({ type: 'use', player: p, unit: u.uid, ability: a.name, aim });
     }
   }

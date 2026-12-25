@@ -108,7 +108,7 @@ const cardOf = (s: GameState, uid: string) => s.players[ME].hand.find((c) => c.u
 function label(s: GameState, a: Action): string {
   switch (a.type) {
     case 'summon': return `Summon ${nm(cardOf(s, a.card)?.cardId ?? '')}${a.tribute || a.tributes ? ' (tribute)' : ''}`;
-    case 'cast': return `Cast ${nm(cardOf(s, a.card)?.cardId ?? '')}`;
+    case 'cast': return a.aim?.card ? 'Revive '+nm(s.players[ME].graveyard.find(c=>c.uid===a.aim?.card)?.cardId??'') : `Cast ${nm(cardOf(s, a.card)?.cardId ?? '')}`;
     case 'act': {
       const parts: string[] = [];
       if (a.land) parts.push('Land');
@@ -116,7 +116,7 @@ function label(s: GameState, a: Action): string {
       if (a.ability) parts.push(a.ability+(a.aim?.card?' · '+nm(cardOf(s,a.aim.card)?.cardId??''):''));
       return parts.join(' + ') || (a.path?.length ? 'Move here and end' : 'Done: end this unit\u2019s action');
     }
-    case 'use': return a.ability;
+    case 'use': return a.ability==='Arcane Knowledge'&&a.aim?.card ? 'Recover '+nm(s.players[AI].graveyard.find(c=>c.uid===a.aim?.card)?.cardId??'') : a.ability;
     case 'spendTalent': return `Unlock Talent`;
     case 'flipTrap': return `Flip trap`;
     default: return a.type;
@@ -434,11 +434,11 @@ function render() {
   // choice popup: actions fully chosen by the clicks so far, or with no cell left to click
   const rem = remaining(s);
   const done = rem.filter((a) => keyCells(s, a).length === ui.picks.length);
-  if (ui.sel && done.length && (done.length > 1 || hl.size === 0 || ui.picks.length > 0)) {
+  if (ui.sel && done.length && (done.length > 1 || done.some(a=>a.type==='use'&&a.ability==='Arcane Knowledge') || hl.size === 0 || ui.picks.length > 0)) {
     const committed = ui.sel.kind === 'unit' && ui.picks.length > 0;
     app.append(h('div', { class: 'choices' },
       h('div', { class: 'ch-title' }, ui.sel.kind === 'unit' ? (hl.size ? 'Attack: click a red outline. Or choose:' : 'What does this unit do?') : 'Choose'),
-      ...done.slice(0, 24).map((a) => h('button', { class: a.type === 'act' && a.attack ? 'atk' : '', onclick: () => doAct(a), onmouseenter: () => { clearHover(); if (effectOf(s, a)) paintFootprint(footprint(s, a), false); }, onmouseleave: clearHover }, actIcon(a) + ' ' + label(s, a))),
+      ...done.map((a) => h('button', { class: a.type === 'act' && a.attack ? 'atk' : '', onclick: () => doAct(a), onmouseenter: () => { clearHover(); if (effectOf(s, a)) paintFootprint(footprint(s, a), false); }, onmouseleave: clearHover }, actIcon(a) + ' ' + label(s, a))),
       committed ? h('small', {}, 'The move is part of the same action (5.2): it happens together with what you pick here.') : null,
       h('button', { class: 'ghost', onclick: cancel }, 'Back (Esc)')));
   }
