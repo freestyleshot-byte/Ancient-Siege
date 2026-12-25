@@ -51,7 +51,7 @@ export type StatusKind =
 
 /** The verbs. */
 export type Verb =
-  | { v: 'deal'; to: Sel; amount: Amount; tags?: Tag[]; noRetaliation?: boolean; onKill?: Verb[] }
+  | { v: 'deal'; to: Sel; amount: Amount; tags?: Tag[]; noRetaliation?: boolean; onHit?: Verb[]; onKill?: Verb[] }
   | { v: 'flag'; set: string }
   | { v: 'destroyCards'; count: number; of: 'opponent' }
   | { v: 'heal'; to: Sel; amount: Amount }

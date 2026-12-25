@@ -221,8 +221,8 @@ export const EFFECTS: Record<string, CardEffects> = {
   ] },
   'executioner-johann': { abilities: [
     { name: 'Holy Slam', kind: 'active', target: 'none', do: [
-      { v: 'modify', to: 'self', stat: 'atk', amount: { per: 'enemiesAroundSelf', each: 200 } },
-      { v: 'deal', to: { area: 'blast3', of: 'self', who: 'enemies' }, amount: { pct: 100, of: 'self', stat: 'atk' } }] },
+      { v: 'deal', to: { area: 'blast3', of: 'self', who: 'enemies' }, amount: { pct: 100, of: 'self', stat: 'atk' },
+        onHit: [{ v: 'modify', to: 'self', stat: 'atk', amount: 200 }] }] },
     { name: 'Cannibalism', kind: 'passive', on: 'killedUnit', do: [{ v: 'if', cond: { targetIs: { types: ['Undead', 'Human'] } }, do: [
       { v: 'heal', to: 'self', amount: { pct: 100, of: 'victim', stat: 'baseHp' } }, { v: 'modify', to: 'self', stat: 'atk', amount: 800 }] }] },
     { name: 'Duo', kind: 'passive', on: 'allyDestroyed', do: [{ v: 'if', cond: { victimIs: { nameHas: 'Dragon Slayer Dietrich' } }, do: [
@@ -282,7 +282,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'dragon-king-greataxe': { spell: { equipTo: warrior }, abilities: [{ name: 'Dragon King Greataxe', kind: 'passive', mods: { atk: 500 }, on: 'hitUnit', do: [
     { v: 'knockBack', to: 'target', from: 'self' }] }] },
   'the-great-swamp': { spell: {}, abilities: [{ name: 'The Great Swamp', kind: 'passive', fieldAura: { who: 'all', filter: { notTypes: ['Reptile', 'Insect', 'Rock', 'Flying'] }, mods: { speed: -1 } },
-    notes: 'Infection 10 after 2 turns in the swamp: not built yet' }] },
+    notes: 'Infection 10 after more than two creator end phases. Terrain and field slow share one source.' }] },
   'eagle-shield': { spell: { equipTo: warrior }, abilities: [{ handled: true, name: 'Eagle Shield', kind: 'passive', mods: { immune: ['ranged'], speed: -1 }, notes: 'halves ATK' }] },
   'power-within': { spell: { equipTo: { cls: ['hero'], enemyToo: true }, duration: 4 }, abilities: [{ name: 'Power Within', kind: 'passive', mods: { atk: { pct: 40, of: 'host', stat: 'baseAtk' } } },
     { name: 'Power Within drain', kind: 'passive', on: 'ownEndPhase', do: [{ v: 'deal', to: 'host', amount: { pct: 30, of: 'host', stat: 'maxHp' }, tags: ['effect'] }] }] },

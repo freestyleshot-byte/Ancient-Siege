@@ -7,7 +7,7 @@ export function seesTrap(s: GameState, viewer: PlayerId, pos: Cell) {
   return s.units.some(
     (u) =>
       (u.cardId === 'candle-bearer' && adjacent(u.pos, pos)) ||
-      (u.owner === viewer &&
+      (u.owner === viewer && !s.players[viewer].spellsNegated &&
         (eq(u.pos, pos) || adjacent(u.pos, pos)) &&
         s.players[viewer].spells.some((sp) => sp.host === u.uid && sp.card.cardId === 'skull-lantern')),
   );

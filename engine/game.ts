@@ -10,7 +10,7 @@ import { toDeckList, validateDeck, type DeckList } from './deck';
 import type { Ability } from './effects';
 import {
   abilitiesOf, atkOf, def, destroyUnit, effectsOf, endPhaseUpkeep, equipAbilities, FIELD_CAP, fieldCount, fire, getUnit, hasMod, hasStatus,
-  hitUnit, matches, maxHpOf, modsOn, newUnit, other, placeUnit, runVerbs, speedOf, startTurnUpkeep, unitAt, type Ctx,
+  clearExposure, healCity, hitUnit, matches, maxHpOf, modsOn, newUnit, other, placeUnit, runVerbs, speedOf, startTurnUpkeep, unitAt, type Ctx,
 } from './interp';
 import { randInt, shuffle } from './rng';
 import {
@@ -270,6 +270,7 @@ function moveUnit(s: GameState, u: Unit, path: Cell[], land: boolean, ev: GameEv
   for (let i = 0; i < path.length; i++) {
     const p = path[i];
     u.pos = p;
+    clearExposure(s,u);
     const last = i === path.length - 1;
     const touches = !isAirborne(u) || (land && last);                  // airborne passes over traps (8.5)
     if (touches) {
@@ -430,7 +431,7 @@ export function castBlock(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | un
   }
   const tgt = aim?.unit ? getUnit(s, aim.unit) : undefined;
   if (tgt?.owner === p && ps.field?.cardId === 'crystal-cave' && !s.units.some(x => x.owner === p && def(x).name.includes('Crystal'))) return 'Crystal Cave needs a friendly Crystal monster';
-  if (tgt && tgt.owner !== p && s.players[tgt.owner].field?.cardId === 'crystal-cave' && def(tgt).name.includes('Crystal')
+  if (tgt && tgt.owner !== p && !s.players[tgt.owner].spellsNegated && s.players[tgt.owner].field?.cardId === 'crystal-cave' && def(tgt).name.includes('Crystal')
     && s.units.some((x) => x.owner === tgt.owner && def(x).name.includes('Crystal'))) return 'Crystal Cave protects that monster';
   if(ci.cardId==='bountiful-sunlight'&&!tgt&&!aim?.cell)return 'choose a healing center'
   if (ci.cardId === 'swarm') {
@@ -573,7 +574,6 @@ function useAbility(s: GameState, u: Unit, name: string, aim: Aim | undefined, e
   }
   if (ab.do) runVerbs(s, ab.do, ctx, ev, spellUid ?? u.uid);
   specialAbility(s, u, name, aim, ev);
-  // Holy Slam / Hammer Time growth
   if (spellUid) {
     const slot = ps.spells.find((x) => x.card.uid === spellUid);
     if (slot && slot.charges !== undefined) {
@@ -692,7 +692,7 @@ export function apply(input: GameState, action: Action): Result {
       const d = card(ci.cardId);
       // The Abyss: once per turn, Tribute Summon a Dark monster at no Energy (L5-6: 1 tribute, L7-8: 2)
       if (action.tributes?.length) {
-        if (ps.field?.cardId !== 'the-abyss' && s.players[other(p)].field?.cardId !== 'the-abyss') fail('needs The Abyss');
+        if (!s.players.some(x=>!x.spellsNegated && x.field?.cardId==='the-abyss')) fail('needs The Abyss');
         if (d.attribute !== 'Dark' || (d.level ?? 0) < 5) fail('The Abyss tributes summon Level 5+ Dark monsters');
         if (s.flags[`abyss:${p}`] === ps.turnsTaken) fail('once per turn');
         const need = (d.level ?? 0) >= 7 ? 2 : 1;
@@ -743,9 +743,7 @@ export function apply(input: GameState, action: Action): Result {
         if (q) u.statuses.push({ k: 'quarry', left: 99, owner: p, src: q.uid });
       }
       fire(s, 'summoned', u, { player: p, self: u }, ev);
-      if (ps.field?.cardId === 'city-of-the-gods' && d.attribute === 'Light') {
-        for (const x of s.units) if (x.owner === p) x.hp = Math.min(maxHpOf(s, x), x.hp + 600);
-      }
+      healCity(s,u,ev);
       break;
     }
     case 'flipTrap': {                                                 // R4: Core Crystal only
@@ -768,6 +766,7 @@ export function apply(input: GameState, action: Action): Result {
       break;
     }
     case 'useSpell': {                                                 // abilities on non-monster cards (Corruption)
+      if (ps.spellsNegated) fail('spells are negated');
       const slot = ps.spells.find((x) => x.card.uid === action.card);
       if (!slot) fail('that card is not on your field');
       const ab = effectsOf(slot.card.cardId).abilities.find((a) => a.name === action.ability && a.kind === 'anytime');
@@ -879,6 +878,7 @@ export function apply(input: GameState, action: Action): Result {
       fail('unknown action');
   }
   for (const q of [0, 1] as PlayerId[]) if ((s.phase as string) !== 'over') checkLastStand(s, q, ev);
+  for (const u of s.units) clearExposure(s,u);
   return { state: s, events: ev };
 }
 

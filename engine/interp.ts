@@ -53,7 +53,7 @@ export function equipAbilities(s: GameState, u: Unit): Source[] {
   const out: Source[] = [];
   if (!s.players[0].spells.length && !s.players[1].spells.length) return out;
   for (const sp of s.players[u.owner].spells.concat(s.players[other(u.owner)].spells)) {
-    if (sp.host !== u.uid || sp.faceDown) continue;
+    if (s.players[sp.card.owner].spellsNegated || sp.host !== u.uid || sp.faceDown) continue;
     for (const ability of effectsOf(sp.card.cardId).abilities) out.push({ ability, holder: u, host: u, spellUid: sp.card.uid });
   }
   return out;
@@ -107,11 +107,12 @@ function modsOnRaw(s: GameState, u: Unit): Mods[] {
   heldBridges = new Map([[0, s.players[0].bridges], [1, s.players[1].bridges]]);
   for (const q of [0, 1] as PlayerId[]) {
     const ps = s.players[q];
+    if (ps.spellsNegated) continue;
     const cards = ps.spells.filter((x) => !x.host && !x.faceDown && FIELD_AURA_CARDS.has(x.card.cardId)).map((x) => x.card)
       .concat(ps.field && FIELD_AURA_CARDS.has(ps.field.cardId) ? [ps.field] : []);
     for (const c of cards) for (const a of effectsOf(c.cardId).abilities) {
       const fa = a.fieldAura;
-      if (!fa) continue;
+      if (!fa || c.cardId === 'the-great-swamp') continue;
       if (c.cardId === 'castle' && (isBridge(u.pos) || isLava(u.pos))) continue;
       const side = fa.who === 'all' || (fa.who === 'allies') === (u.owner === q);
       if (side && matches(u, fa.filter)) out.push(fa.mods);
@@ -189,10 +190,23 @@ export function maxHpOf(s: GameState, u: Unit): number {
   const { add, set } = statMods(s, u, 'maxHp');
   return set ?? Math.max(1, u.maxHp + u.bonus.maxHp + add);
 }
+// Exposure follows the creator's turns. Exempt types and non-swamp squares reset it.
+export function swampOwner(s: GameState, u: Unit): PlayerId | undefined {
+  const patch = s.terrain[key(u.pos)];
+  if (isBridge(u.pos) || isLava(u.pos) || patch?.make === 'lava') return;
+  if (!matches(u, { notTypes: ['Reptile','Insect','Rock','Flying'] })) return;
+  if (patch?.make === 'swamp') return patch.owner;
+  for(const p of [0,1] as PlayerId[]) if(!s.players[p].spellsNegated && s.players[p].field?.cardId==='the-great-swamp')return p;
+}
+export function clearExposure(s: GameState,u:Unit) {
+  const st=u.statuses.find(x=>x.k==='swampExposure');
+  if(st && swampOwner(s,u)!==st.owner)u.statuses=u.statuses.filter(x=>x!==st);
+}
+
 export function speedOf(s: GameState, u: Unit): number {
   if (['noMove', 'noAct', 'pinned', 'cannotActNext', 'dormant', 'holding', 'slumber', 'underground'].some((k) => hasStatus(u, k))) return 0;
   const { add, set } = statMods(s, u, 'speed');
-  let v = Math.max(0, set ?? u.speed + u.bonus.speed + add);
+  let v = Math.max(0, set ?? u.speed + u.bonus.speed + add - Number(swampOwner(s,u)!==undefined));
   for (const m of modsOn(s, u)) if (m.speedCap !== undefined) v = Math.min(v, m.speedCap);
   return v;
 }
@@ -212,6 +226,10 @@ export interface Hit { amount: number; tags: Tag[]; by: PlayerId; src?: Unit; is
 /** Applies a hit to a unit, through immunity, evasion, bonuses and reductions. Returns damage dealt. */
 export function hitUnit(s: GameState, u: Unit, h: Hit, ev: GameEvent[]): number {
   if (!getUnit(s, u.uid)) return 0;
+  if(h.by!==u.owner && h.tags.includes('spell') && !s.players[u.owner].spellsNegated &&
+     s.players[u.owner].field?.cardId==='crystal-cave' && def(u).name.includes('Crystal')){
+    ev.push({t:'immune',unit:u.uid});return 0;
+  }
   if (hasStatus(u, 'immune') || hasStatus(u, 'underground')) { ev.push({ t: 'immune', unit: u.uid }); return 0; }
   const mods = modsOn(s, u);
   if (mods.some((m) => m.immune?.some((t) => h.tags.includes(t)))) { ev.push({ t: 'immune', unit: u.uid }); return 0; }
@@ -262,7 +280,7 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
   }
   s.units = s.units.filter((x) => x.uid !== u.uid);
   ev.push({ t: 'destroyed', unit: u.uid, cardId: u.cardId, at: u.pos, by });
-  const judged = s.players[u.owner].spells.some(x=>x.card.cardId==='hells-judgement'&&x.host===u.uid)
+  const judged = !s.players[u.owner].spellsNegated && s.players[u.owner].spells.some(x=>x.card.cardId==='hells-judgement'&&x.host===u.uid)
   // equips on it go to their owners' graveyards (pins it held are released)
   for (const ps of s.players) {
     for (const sp of ps.spells.filter((x) => x.host === u.uid)) ps.graveyard.push(sp.card);
@@ -315,7 +333,7 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
   const ctx: Ctx = { player: u.owner, self: u, killer, cell: u.pos };
   if (u.cardId !== 'drowned-deckhand' || opts.melee) fire(s, 'destroyed', u, ctx, ev);
   for (const a of s.units.filter((x) => x.owner === u.owner)) fire(s, 'allyDestroyed', a, { player: a.owner, self: a, victim: u }, ev);
-  for (const ps of s.players) for (const sp of ps.spells.concat(ps.field ? [{ card: ps.field, castTurn: 0 }] : [])) {
+  for (const ps of s.players) if (!ps.spellsNegated) for (const sp of ps.spells.concat(ps.field ? [{ card: ps.field, castTurn: 0 }] : [])) {
     for (const ab of effectsOf(sp.card.cardId).abilities) {
       if (ab.on === 'allyDestroyed' && sp.card.owner === u.owner) {
         const key='trigger:'+sp.card.uid+':'+ab.name
@@ -437,6 +455,16 @@ function cardPred(f: import('./effects').CardFilter | string | undefined) {
   };
 }
 
+export function healCity(s:GameState,u:Unit,ev:GameEvent[]) {
+  const ps=s.players[u.owner];
+  if(ps.spellsNegated || ps.field?.cardId!=='city-of-the-gods'||def(u).attribute!=='Light')return;
+  for(const ally of s.units)if(ally.owner===u.owner){
+    const before=ally.hp;
+    ally.hp=Math.min(maxHpOf(s,ally),ally.hp+600);
+    if(ally.hp>before)ev.push({t:'heal',unit:ally.uid,amount:ally.hp-before,hp:ally.hp});
+  }
+}
+
 export function placeUnit(s: GameState, ci: CardInst | null, owner: PlayerId, at: Cell, ev: GameEvent[], token?: import('./types').TokenStats, srcCard = 'core-crystal'): Unit | null {
   if (unitAt(s, at) || !onPlayfield(at)) return null;
   if (!token?.cannotAct && fieldCount(s,owner)>=FIELD_CAP){ev.push({t:'fieldFull',player:owner});return null}
@@ -451,6 +479,10 @@ export function placeUnit(s: GameState, ci: CardInst | null, owner: PlayerId, at
   }
   s.units.push(u);
   ev.push({ t: 'specialSummon', unit: u.uid, cardId: u.cardId, at, owner });
+  if (ci && !token) {
+    fire(s,'summoned',u,{player:owner,self:u},ev);
+    healCity(s,u,ev);
+  }
   return u;
 }
 
@@ -466,7 +498,8 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       const tags: Tag[] = v.tags ?? ['effect'];
       for (const u of select(s, v.to, ctx)) {
         const spear = ctx.host && s.players[p].spells.some(sp => sp.card.uid === srcId && sp.card.cardId === 'great-lightning-spear');
-        hitUnit(s, u, { amount: n, tags, by: p, src: ctx.self, isAttack: !!spear }, ev);
+        const dealt = hitUnit(s, u, { amount: n, tags, by: p, src: ctx.self, isAttack: !!spear }, ev);
+        if (dealt>0 && v.onHit) runVerbs(s,v.onHit,{...ctx,victim:u},ev,srcId);
         if (v.onKill && !getUnit(s, u.uid)) runVerbs(s, v.onKill, { ...ctx, victim: u }, ev, srcId);
       }
       break;
@@ -490,7 +523,8 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
     case 'restrict':
       for (const u of select(s, v.to, ctx)) {
         if (v.chance !== undefined && rand(s) * 100 >= v.chance) continue;
-        if (v.status !== 'immune' && u.uid !== ctx.self?.uid && hasStatus(u, 'immune')) continue;
+        if (v.status !== 'immune' && u.uid !== ctx.self?.uid && (hasStatus(u,'immune') ||
+          (u.owner!==p && modsOn(s,u).some(m=>m.immune?.includes('effect'))))) continue;
         u.statuses.push({ k: v.status, left: v.turns, owner: p, src: ctx.self?.uid, n: v.n });
         ev.push({ t: 'status', unit: u.uid, k: v.status, turns: v.turns });
       }
@@ -561,7 +595,7 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
     }
     case 'destroy':
       for (const u of select(s, v.to, ctx)) {
-        if (hasStatus(u, 'immune') || (v.marked && !hasStatus(u, v.marked))) continue;
+        if (hasStatus(u, 'immune') || (u.owner!==p && modsOn(s,u).some(m=>m.immune?.includes('effect'))) || (v.marked && !hasStatus(u, v.marked))) continue;
         destroyUnit(s, u, p, ev, undefined, { banish: v.banish });
       }
       break;
@@ -671,7 +705,7 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
     case 'if': {
       const c = v.cond;
       let ok = false;
-      if ('onLava' in c) ok = !!ctx.self && isLava(ctx.self.pos);
+      if ('onLava' in c) ok = !!ctx.self && (isLava(ctx.self.pos)||s.terrain[key(ctx.self.pos)]?.make==='lava');
       else if ('control' in c) ok = s.units.some((u) => u.owner === p && matches(u, c.control));
       else if ('myAncientLower' in c) ok = s.players[p].ancientHp < s.players[other(p)].ancientHp;
       else if ('targetIs' in c) ok = !!ctx.target && matchesDead(ctx.target, c.targetIs);
@@ -694,7 +728,7 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
     if (u.owner === p) fire(s, 'ownEndPhase', u, { player: u.owner, self: u }, ev);
     fire(s, 'anyEndPhase', u, { player: u.owner, self: u }, ev);
   }
-  for(const owner of [0,1] as PlayerId[]) for (const sp of s.players[owner].spells.concat(s.players[owner].field ? [{ card: s.players[owner].field!, castTurn: 0 }] : [])) {
+  for(const owner of [0,1] as PlayerId[]) if(!s.players[owner].spellsNegated) for (const sp of s.players[owner].spells.concat(s.players[owner].field ? [{ card: s.players[owner].field!, castTurn: 0 }] : [])) {
     for (const ab of effectsOf(sp.card.cardId).abilities) if (ab.on === 'anyEndPhase' || (owner===p&&ab.on === 'ownEndPhase')) runAbility(s, ab, { player: owner }, ev, sp.card.uid);
   }
   // pinned units take their holder's ATK (Grab, Bonewheels, Crow Demon); Slime takes 30% max HP
@@ -710,6 +744,17 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
       }
       else if (!st.src) hitUnit(s, u, { amount: Math.floor(maxHpOf(s, u) * 0.3), tags: ['trap'], by: p }, ev);
     }
+  }
+  for(const u of s.units) {
+    clearExposure(s,u);
+    if(swampOwner(s,u)!==p)continue;
+    let st=u.statuses.find(x=>x.k==='swampExposure');
+    if(!st){
+      st={k:'swampExposure',n:0,left:99,owner:p};
+      u.statuses.push(st);
+    }
+    st.n=Math.min(3,(st.n??0)+1);
+    if(st.n===3&&!hasStatus(u,'infection'))runVerbs(s,[{v:'infect',to:'target',n:10}],{player:p,target:u},ev,'swamp');
   }
   // infection (13): every End Phase, plus extra ticks while a Gaping Dragon is out
   const extra = s.units.reduce((t, u) => t + (modsOn(s, u).find((m) => m.infectionTicksExtra)?.infectionTicksExtra ?? 0), 0);
@@ -775,11 +820,11 @@ export function startTurnUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
   }
   const ps = s.players[p];
   for (const u of [...s.units]) if (u.owner === p && u.tokenOf?.name === 'Core Crystal' && u.turnsOnField > 5) destroyUnit(s, u, null, ev);
-  for (const sp of ps.spells) for (const ab of effectsOf(sp.card.cardId).abilities) {
+  if (!ps.spellsNegated) for (const sp of ps.spells) for (const ab of effectsOf(sp.card.cardId).abilities) {
     if (ab.on === 'ownTurnStart' && !sp.host) runAbility(s, ab, { player: p, cell: sp.cell }, ev, sp.card.uid);
   }
   // Corruption, Sustain: pay 5% Ancient HP (a cost, not damage) or lose the card
-  for(const sp of ps.spells)if(sp.card.cardId==='corruption'&&sp.castTurn<s.turn)s.flags['sustain:'+sp.card.uid]=s.turn
+  if(!ps.spellsNegated)for(const sp of ps.spells)if(sp.card.cardId==='corruption'&&sp.castTurn<s.turn)s.flags['sustain:'+sp.card.uid]=s.turn
   const due = s.later.filter((l) => l.when === 'nextOwnTurnStart' && l.owner === p && ps.turnsTaken >= l.dueTurn);
   s.later = s.later.filter((l) => !due.includes(l));
   for (const l of due) runVerbs(s, l.verbs as Verb[], { player: p, self: getUnit(s, l.src), target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined }, ev, l.src);
