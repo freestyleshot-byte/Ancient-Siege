@@ -81,7 +81,7 @@ export interface SpellSlot {
   cell?: Cell;          // where an area spell was aimed (Bountiful Sunlight)
 }
 
-export interface Later { when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase' | 'thisEndPhase'; owner: PlayerId; src: string; cardId: string; verbs: unknown[]; target?: string; cell?: Cell; dueTurn: number }
+export interface Later { when: 'nextOwnTurnStart' | 'opponentEndPhase' | 'nextOwnEndPhase' | 'thisEndPhase'; owner: PlayerId; src: string; cardId: string; verbs: unknown[]; target?: string; cell?: Cell; dir?: Cell; dueTurn: number }
 
 export interface Corpse { cardId: string; owner: PlayerId; token: boolean }
 

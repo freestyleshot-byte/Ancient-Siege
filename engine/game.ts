@@ -424,6 +424,7 @@ export function castBlock(s: GameState, p: PlayerId, ci: CardInst, aim: Aim | un
     if (modsOn(s, u).some((m) => m.immune?.includes('spell')) && u.owner !== p) return 'immune to spells';
   }
   const tgt = aim?.unit ? getUnit(s, aim.unit) : undefined;
+  if (tgt?.owner === p && ps.field?.cardId === 'crystal-cave' && !s.units.some(x => x.owner === p && def(x).name.includes('Crystal'))) return 'Crystal Cave needs a friendly Crystal monster';
   if (tgt && tgt.owner !== p && s.players[tgt.owner].field?.cardId === 'crystal-cave' && def(tgt).name.includes('Crystal')
     && s.units.some((x) => x.owner === tgt.owner && def(x).name.includes('Crystal'))) return 'Crystal Cave protects that monster';
   if(ci.cardId==='bountiful-sunlight'&&!tgt&&!aim?.cell)return 'choose a healing center'
@@ -523,7 +524,7 @@ export function abilityBlock(s: GameState, u: Unit, name: string, aim: Aim | und
   if (ab.target === 'anyUnit' && !t) return 'choose a monster';
   if (t && ab.range && manhattan(u.pos, t.pos) > ab.range) return 'out of range';
   if (ab.target === 'cell' && (!aim?.cell || (ab.range && manhattan(u.pos, aim.cell) > ab.range))) return 'choose a cell in range';
-  if (ab.target === 'direction' && (!aim?.dir || Math.abs(aim.dir.c) > 1 || Math.abs(aim.dir.r) > 1 || (!aim.dir.c && !aim.dir.r))) return 'choose a direction';
+  if (ab.target === 'direction' && (!aim?.dir || !Number.isInteger(aim.dir.c) || !Number.isInteger(aim.dir.r) || Math.abs(aim.dir.c) > 1 || Math.abs(aim.dir.r) > 1 || (!aim.dir.c && !aim.dir.r))) return 'choose a direction';
   if (u.cardId === 'infested-ghoul' && t && !matches(t, { types: ['Undead', 'Human'] })) return 'Undead or Human only';
   if (u.cardId === 'crow-demon' && t && def(t).cls !== 'hero') return 'Hero monsters only';
   if (name === 'Dive Bomb' && t && !freeNeighbour(s, t.pos)) return 'no empty cell next to the target';

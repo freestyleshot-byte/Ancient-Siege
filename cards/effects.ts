@@ -23,8 +23,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'crystal-dragon-malix': { abilities: [
     { name: 'Crystal Breath', kind: 'active', target: 'direction', do: [
       { v: 'deal', to: { line: 3, who: 'enemies', diagonal: true }, amount: { pct: 100, of: 'self', stat: 'atk' }, tags: ['magic', 'crystal'] },
-      { v: 'restrict', to: { line: 3, who: 'enemies', diagonal: true }, status: 'crystallised', turns: 1 },
-      { v: 'later', when: 'opponentEndPhase', do: [{ v: 'destroy', to: { field: 'enemies' }, marked: 'crystallised' }] },
+      { v: 'later', when: 'opponentEndPhase', do: [{ v: 'destroy', to: { line: 3, who: 'enemies', diagonal: true } }] },
     ] },
     { name: 'Master Sorcery', kind: 'passive', mods: { extraSpellsPerTurn: 1 } },
   ] },

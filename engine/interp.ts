@@ -377,12 +377,11 @@ export function select(s: GameState, sel: Sel, ctx: Ctx): Unit[] {
     if (!a || !t || !getUnit(s, t.uid)) return [];
     const out = s.units.filter((u) => u.uid !== ctx.self!.uid && side(sel.who, u)
       && u.pos.c >= Math.min(a.c, t.pos.c) && u.pos.c <= Math.max(a.c, t.pos.c)
-      && u.pos.r >= Math.min(a.r, t.pos.r) && u.pos.r <= Math.max(a.r, t.pos.r)
-      && (u.pos.c === a.c || u.pos.r === t.pos.r || u.pos.r === a.r || u.pos.c === t.pos.c));
+      && u.pos.r >= Math.min(a.r, t.pos.r) && u.pos.r <= Math.max(a.r, t.pos.r));
     return out;
   }
   if ('line' in sel) {
-    const from = ctx.self?.pos;
+    const from = ctx.srcCard === 'crystal-dragon-malix' ? ctx.cell : ctx.self?.pos;
     const d = ctx.dir;
     if (!from || !d) return [];
     const out: Unit[] = [];
@@ -464,7 +463,8 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       const n = amount(s, v.amount, ctx);
       const tags: Tag[] = v.tags ?? ['effect'];
       for (const u of select(s, v.to, ctx)) {
-        hitUnit(s, u, { amount: n, tags, by: p, src: ctx.self }, ev);
+        const spear = ctx.host && s.players[p].spells.some(sp => sp.card.uid === srcId && sp.card.cardId === 'great-lightning-spear');
+        hitUnit(s, u, { amount: n, tags, by: p, src: ctx.self, isAttack: !!spear }, ev);
         if (v.onKill && !getUnit(s, u.uid)) runVerbs(s, v.onKill, { ...ctx, victim: u }, ev, srcId);
       }
       break;
@@ -541,7 +541,7 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
         const w = v.what;
         if (!('token' in w && w.token.cannotAct) && fieldCount(s, p) >= FIELD_CAP) { ev.push({ t: 'fieldFull', player: p }); break; }
         if ('token' in w) {
-          const t = { ...w.token, hp: w.token.hp === 'halfSelfHp' ? Math.ceil((ctx.self?.hp ?? 2) / 2) : w.token.hp };
+          const t = { ...w.token, ...(w.token.name === 'Bell Gargoyle Token' && ctx.self ? { atk: atkOf(s, ctx.self), speed: speedOf(s, ctx.self) } : {}), hp: w.token.hp === 'halfSelfHp' ? Math.ceil((ctx.self?.hp ?? 2) / 2) : w.token.hp };
           placeUnit(s, null, p, cell, ev, t, ctx.self?.cardId ?? ctx.srcCard ?? 'core-crystal');
         } else if ('copyOf' in w) {
           const src = ctx.target;
@@ -658,7 +658,8 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
     case 'later': {
       const ps = s.players[p];
       s.later.push({ when: v.when, owner: p, src: srcId, cardId: ctx.self?.cardId ?? '', verbs: v.do, target: ctx.target?.uid,
-        cell: ctx.self?.cardId === 'basilisk' ? ctx.self.pos : ctx.cell,
+        cell: ctx.self && ['basilisk','crystal-dragon-malix'].includes(ctx.self.cardId) ? ctx.self.pos : ctx.cell,
+        dir: ctx.dir,
         dueTurn: v.when === 'nextOwnEndPhase' || v.when === 'nextOwnTurnStart' ? ps.turnsTaken + (ctx.self?.cardId === 'bell-gargoyle' ? 2 : 1) : v.when === 'thisEndPhase' ? ps.turnsTaken : s.turn + 1 });
       break;
     }
@@ -698,7 +699,13 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
   for (const u of [...s.units]) {
     for (const st of u.statuses.filter((x) => x.k === 'pinned' && x.owner === p)) {
       const holder = st.src ? getUnit(s, st.src) : undefined;
-      if (holder) hitUnit(s, u, { amount: atkOf(s, holder), tags: ['effect'], by: p, src: holder }, ev);
+      if (holder) {
+        hitUnit(s, u, { amount: atkOf(s, holder), tags: ['effect'], by: p, src: holder }, ev);
+        if (holder.cardId === 'crow-demon' && !getUnit(s, u.uid)) {
+          holder.statuses.push({ k: 'noMove', owner: p, left: 3 });
+          ev.push({ t: 'status', unit: holder.uid, k: 'noMove', turns: 2 });
+        }
+      }
       else if (!st.src) hitUnit(s, u, { amount: Math.floor(maxHpOf(s, u) * 0.3), tags: ['trap'], by: p }, ev);
     }
   }
@@ -718,7 +725,7 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
   for (const l of due) {
     const self = getUnit(s, l.src);
     if (l.cardId === 'bell-gargoyle' && !self) continue;
-    runVerbs(s, l.verbs as Verb[], { player: l.owner, self, target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined, cell: l.cell }, ev, l.src);
+    runVerbs(s, l.verbs as Verb[], { player: l.owner, self, target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined, cell: l.cell, dir: l.dir, srcCard: l.cardId }, ev, l.src);
   }
   for (const u of s.units) { const m = maxHpOf(s, u); if (u.hp > m) u.hp = m; }
   for (const [k, t] of Object.entries(s.terrain)) if (t.owner === p && t.left < 99 && --t.left <= 0) delete s.terrain[k];
