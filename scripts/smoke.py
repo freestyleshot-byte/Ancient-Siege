@@ -22,14 +22,13 @@ with sync_playwright() as pw:
   pages[1].get_by_text('Join',exact=True).click()
  else:pages[0].get_by_text('Earn packs vs selected bot').click()
  for p in pages:
-  p.get_by_text('Skip tutorial').click()
   for _ in range(3):p.locator('.cell.legal').first.evaluate('e=>e.click()')
  start=time.time()
  while time.time()-start<600:
   for p in pages:
    action=p.evaluate("""()=>{
     const q=x=>document.querySelector(x)
-    if(q('.modal'))return 'done'
+    if(q('.modal')?.innerText.includes('Confirm attack')){q('.modal .primary').click();return 'attack'};if(q('.modal'))return 'done'
     let e=q('.choices button.atk,.choices button:not(.ghost)')||q('.cell.hl.tgt')||q('.cell.hl')||
      (q('.controls .phase')&&(q('.hand .card:not(.dim):not(.spell)')||q('.controls .primary')))
     if(e){e.click();return e.className}

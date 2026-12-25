@@ -1,3 +1,4 @@
+import {tactics} from './tactics'
 // Words for the player: how to use a card, the tutorial pages and what each bot is like. No game logic here.
 import { card } from '../engine/cards';
 import { effectsOf } from '../engine/interp';
@@ -15,13 +16,18 @@ function whom(f: Filter & { ancient?: boolean; enemyToo?: boolean; talent?: bool
 
 /** Short "how do I use this" lines shown under the full card. `where` is where the player is looking at it. */
 export function howToUse(cardId: string, where: { unit?: Unit; mine: boolean }): string[] {
+  if(where.unit?.tokenOf)return [where.unit.tokenOf.cannotAct?'This token cannot act. Protect it or attack it.':'Token. It leaves no corpse or Talent Shards.']
+  if(cardId==='silver-pendant'||card(cardId).cls==='ancient')return tactics(cardId)
+  return [...tactics(cardId), ...instructions(cardId,where)]
+}
+function instructions(cardId: string, where: { unit?: Unit; mine: boolean }): string[] {
   const d = card(cardId), fx = effectsOf(cardId), u = where.unit;
   const out: string[] = [];
   if (d.kind === 'trap') {
     if (cardId === 'core-crystal' && !u) return ['Set before turn 1. On your own turn you can flip it with the button in the bar, or it springs when an enemy steps on it.'];
     if (!u) {
       out.push('Set before turn 1. It works by itself: you never play it from your hand.');
-      out.push(cardId === 'net-of-thorns' ? 'Springs when an airborne enemy stops within 2 cells of it.' : cardId === 'undertow' ? 'Springs when an enemy on foot stops next to it.' : 'Springs when an enemy on foot enters its cell. Airborne monsters fly over it.');
+      out.push(cardId==='toll-of-the-bridge'?'Triggers on entry anywhere on its bridge.':cardId === 'net-of-thorns' ? 'Springs when an airborne enemy stops within 2 cells of it.' : cardId === 'undertow' ? 'Springs when an enemy on foot stops next to it.' : 'Springs when an enemy on foot enters its cell. Airborne monsters fly over it.');
       return out;
     }
   }
@@ -29,7 +35,7 @@ export function howToUse(cardId: string, where: { unit?: Unit; mine: boolean }):
     const eq = fx.spell?.equipTo;
     out.push(d.spellType === 'field' ? 'In a Main Phase, click it, then confirm. It changes the whole field until another Field Spell replaces it.'
       : eq ? `Click it, then click ${whom(eq)}.` : 'Click it, then click a glowing target, or confirm if it needs none.');
-    out.push(d.spellType === 'quick' ? 'Quick: does not use up your one spell per turn.' : 'You can cast one spell a turn. Spells cost no Energy.');
+    out.push(d.spellType === 'quick' ? 'Quick: does not use up your one spell per turn.' : 'Normally one non-Quick spell per turn. Spells cost no Energy.');
     if (fx.spell?.cost?.talent) out.push(`Costs ${fx.spell.cost.talent} Talent${fx.spell.cost.talentUnlessPriest ? ', free while you control a Priest' : ''}.`);
     if (fx.spell?.requires) out.push(`You need ${whom(fx.spell.requires).replace('your ', 'a ')} on the field.`);
     if (hitsArea(cardId)) out.push('Its area damage also hits airborne monsters.');
@@ -43,7 +49,7 @@ export function howToUse(cardId: string, where: { unit?: Unit; mine: boolean }):
   const melee = (u?.tokenOf ? !inert : d.attack === 'melee');
   if (melee && !inert) out.push(d.reach && !u?.tokenOf ? 'Melee with Reach: hits the 8 cells around it, airborne monsters too.' : 'Melee: hits the 8 cells around it, but not airborne monsters.');
   else if (d.attack === 'ranged' && !u?.tokenOf) out.push(`Ranged: hits up to ${d.range} cells away, airborne monsters too. Keep your distance: right next to its target it deals only a quarter.`);
-  if (d.flying && !u?.tokenOf) out.push('Flies over monsters, lava and traps. Only ranged, Reach and area attacks hit it in the air. It must land to hit the Ancient.');
+  if(d.id==='mosquito')out.push('Low flight lets adjacent melee attackers hit you.');else if (d.flying && !u?.tokenOf) out.push('Flies over monsters, lava and traps. Only ranged, Reach and area attacks hit it in the air. It must land to hit the Ancient.');
   if (!u?.tokenOf) for (const a of fx.abilities) {
     const r = a.range ? ` (range ${a.range})` : '';
     if (a.kind === 'active') out.push(`${a.name}${r}: use it instead of attacking.${a.cooldown ? ` Ready again after ${a.cooldown} turns.` : ''}`);
