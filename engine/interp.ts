@@ -239,7 +239,7 @@ export function hitUnit(s: GameState, u: Unit, h: Hit, ev: GameEvent[]): number 
   if (dmg > 0) fire(s, 'damaged', u, { player: u.owner, self: u, attacker: h.src }, ev);
   // Core Crystal: Crystal monsters cannot drop below 1 HP while it stands (approximation of "below 0")
   if (u.hp <= 0 && u.tokenOf?.name !== 'Core Crystal' && def(u).name.includes('Crystal') && s.units.some((x) => x.owner === u.owner && x.tokenOf?.name === 'Core Crystal')) u.hp = 1;
-  if (u.hp <= 0) destroyUnit(s, u, h.by, ev, h.src);
+  if (u.hp <= 0) destroyUnit(s, u, h.by, ev, h.src, { melee: !!h.isAttack && h.tags.includes('melee') });
   return dmg;
 }
 
@@ -249,7 +249,7 @@ export function gainShards(s: GameState, p: PlayerId, n: number, ev: GameEvent[]
   while (ps.shards >= 16) { ps.shards -= 16; ps.talent += 1; ev.push({ t: 'talentForged', player: p }); } // 12.3
 }
 
-export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: GameEvent[], killer?: Unit, opts: { banish?: boolean; tribute?: boolean } = {}) {
+export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: GameEvent[], killer?: Unit, opts: { banish?: boolean; tribute?: boolean; melee?: boolean } = {}) {
   if (!getUnit(s, u.uid)) return;
   const d = def(u);
   // Skeleton Archer respawn (C4): survives at 1 HP in slumber, once per card
@@ -312,7 +312,7 @@ export function destroyUnit(s: GameState, u: Unit, by: PlayerId | null, ev: Game
     for (const x of s.units) if (x.owner === u.owner && def(x).name.includes('Crystal')) x.statuses.push({ k: 'noAct', left: 2, owner: u.owner });
   }
   const ctx: Ctx = { player: u.owner, self: u, killer, cell: u.pos };
-  fire(s, 'destroyed', u, ctx, ev);
+  if (u.cardId !== 'drowned-deckhand' || opts.melee) fire(s, 'destroyed', u, ctx, ev);
   for (const a of s.units.filter((x) => x.owner === u.owner)) fire(s, 'allyDestroyed', a, { player: a.owner, self: a, victim: u }, ev);
   for (const ps of s.players) for (const sp of ps.spells.concat(ps.field ? [{ card: ps.field, castTurn: 0 }] : [])) {
     for (const ab of effectsOf(sp.card.cardId).abilities) {
@@ -396,7 +396,7 @@ export function select(s: GameState, sel: Sel, ctx: Ctx): Unit[] {
   if (!centre) return [];
   const pool = sel.area === 'blast5' ? unitsIn(s, centre, 2) : unitsIn(s, centre, 1);
   const me = sel.of === 'host' ? (ctx.host ?? ctx.self) : ctx.self;
-  return pool.filter((u) => (sel.includeSelf || u.uid !== me?.uid) && side(sel.who, u) && matches(u, sel.filter));
+  return pool.filter((u) => (sel.area !== 'adjacent' || sel.of !== 'cell' || adjacent(centre, u.pos)) && (sel.includeSelf || u.uid !== me?.uid) && side(sel.who, u) && matches(u, sel.filter));
 }
 
 function freeAdjacent(s: GameState, c: Cell): Cell[] {
@@ -567,11 +567,11 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
       const who = v.who === 'opponent' ? other(p) : p;
       for (let i = 0; i < v.count; i++) {
         let c: CardInst | null = null;
-        if (!v.from || (v.from === 'deck' && !v.filter)) c = s.players[who].deck.shift() ?? null;
+        if (!v.untilFound && (!v.from || (v.from === 'deck' && !v.filter))) c = s.players[who].deck.shift() ?? null;
         else if (v.from === 'oppGraveyard') c = takeCard(s, other(p), ['graveyard'], cardPred(v.filter));
         else c = takeCard(s, who, [v.from === 'graveyard' ? 'graveyard' : 'deck'],
           v.untilFound ? (x) => card(x.cardId).kind !== 'monster' : cardPred(v.filter));
-        if (!c) break;
+        if (!c) { if (v.untilFound) shuffle(s, s.players[who].deck); break; }
         s.players[who].hand.push({ ...c, owner: who });
         ev.push({ t: 'search', player: who, from: v.from ?? 'deck' });
       }
@@ -657,8 +657,9 @@ function runVerb(s: GameState, v: Verb, ctx: Ctx, ev: GameEvent[], srcId: string
     }
     case 'later': {
       const ps = s.players[p];
-      s.later.push({ when: v.when, owner: p, src: srcId, cardId: ctx.self?.cardId ?? '', verbs: v.do, target: ctx.target?.uid, cell: ctx.cell,
-        dueTurn: v.when === 'nextOwnEndPhase' || v.when === 'nextOwnTurnStart' ? ps.turnsTaken + 1 : v.when === 'thisEndPhase' ? ps.turnsTaken : s.turn + 1 });
+      s.later.push({ when: v.when, owner: p, src: srcId, cardId: ctx.self?.cardId ?? '', verbs: v.do, target: ctx.target?.uid,
+        cell: ctx.self?.cardId === 'basilisk' ? ctx.self.pos : ctx.cell,
+        dueTurn: v.when === 'nextOwnEndPhase' || v.when === 'nextOwnTurnStart' ? ps.turnsTaken + (ctx.self?.cardId === 'bell-gargoyle' ? 2 : 1) : v.when === 'thisEndPhase' ? ps.turnsTaken : s.turn + 1 });
       break;
     }
     case 'chance':
@@ -716,13 +717,14 @@ export function endPhaseUpkeep(s: GameState, p: PlayerId, ev: GameEvent[]) {
   s.later = s.later.filter((l) => !due.includes(l));
   for (const l of due) {
     const self = getUnit(s, l.src);
+    if (l.cardId === 'bell-gargoyle' && !self) continue;
     runVerbs(s, l.verbs as Verb[], { player: l.owner, self, target: l.target ? (getUnit(s, l.target) ?? ({ uid: l.target } as Unit)) : undefined, cell: l.cell }, ev, l.src);
   }
   for (const u of s.units) { const m = maxHpOf(s, u); if (u.hp > m) u.hp = m; }
   for (const [k, t] of Object.entries(s.terrain)) if (t.owner === p && t.left < 99 && --t.left <= 0) delete s.terrain[k];
   const ps = s.players[p];
-  for (const sp of ps.spells) if (sp.left !== undefined) sp.left -= 1;
-  const expired = ps.spells.filter((sp) => (sp.left !== undefined && sp.left <= 0) || (!sp.host && !sp.faceDown && isOneShot(sp.card.cardId)));
+  for (const sp of ps.spells) if (sp.left !== undefined && !(sp.card.cardId === 'bountiful-sunlight' && sp.castTurn === s.turn)) sp.left -= 1;
+  const expired = ps.spells.filter((sp) => (sp.left !== undefined && sp.left <= 0) || (sp.left === undefined && !sp.host && !sp.faceDown && isOneShot(sp.card.cardId)));
   for (const sp of expired) ps.graveyard.push(sp.card);
   ps.spells = ps.spells.filter((sp) => !expired.includes(sp));
   if (ps.spellsNegated > 0) ps.spellsNegated -= 1;

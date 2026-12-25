@@ -170,7 +170,7 @@ export const EFFECTS: Record<string, CardEffects> = {
   'crow': { abilities: [] },
   'basilisk': { abilities: [{ handled: true, name: 'Fog Spew', kind: 'active', perTurn: 1, target: 'none', do: [
     { v: 'restrict', to: { area: 'adjacent', of: 'self', who: 'enemies' }, status: 'mist', turns: 1 },
-    { v: 'later', when: 'nextOwnEndPhase', do: [{ v: 'destroy', to: { field: 'enemies' } }] }],
+    { v: 'later', when: 'nextOwnEndPhase', do: [{ v: 'destroy', to: { area: 'adjacent', of: 'cell', who: 'enemies' } }] }],
     notes: 'mist is on cells; enemies inside at that End Phase are destroyed' }] },
 
   // ------------------------------------------------------------------ Dragon
