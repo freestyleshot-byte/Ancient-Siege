@@ -1,3 +1,4 @@
+import {tactics} from './tactics'
 import { CARDS, card } from '../engine/cards';
 import { basic } from '../cards/basic';
 import { validateDeck } from '../engine/deck';
@@ -157,7 +158,7 @@ export function accountBox(render: () => void, play: (deck: string[]) => void) {
         const detail = el('details');
         detail.append(
           el('summary', c.name + ' · ' + c.cls + ' ' + c.kind + ' · ' + n + '/' + have),
-          el('small', c.text),
+          el('small', c.text),el('p',tactics(c.id).join(' ')),
         );
         line.append(
           button(
