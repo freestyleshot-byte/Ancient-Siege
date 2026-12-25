@@ -1,3 +1,4 @@
+import {account,accountBox,saved} from './account'
 // Browser client (landscape, desktop + phone). Pure view over the engine: every move is an engine Action
 // from legalActions(). UI brief 2026-12-22: the logical 5x18 board is drawn sideways (18 wide, 5 tall),
 // you are always on the left, and nothing on screen is a dead end.
@@ -149,7 +150,7 @@ function startDuel() {
 }
 function doAct(a: Action, rerender = true) {
   if (ui.anim) return;
-  if (ui.mode === 'pvp') { ui.pendingAct = a; ui.ws?.send(JSON.stringify({ t: 'act', action: a })); ui.sel = null; ui.picks = []; return render(); }
+  if (ui.mode === 'pvp') { ui.confirmEnd=false; ui.pendingAct = a; ui.ws?.send(JSON.stringify({ t: 'act', action: a })); ui.sel = null; ui.picks = []; return render(); }
   const before = ui.s!;
   let events: GameEvent[] = [];
   try {
@@ -165,7 +166,7 @@ function doAct(a: Action, rerender = true) {
   playTransition(before, ui.s!, events, a).then(() => { render(); maybeBot(); });
 }
 function maybeBot() {
-  if (ui.mode === 'pvp') return;
+  if (ui.mode === 'pvp'||!ui.s) return;
   const s = ui.s!;
   if (s.phase === 'over' || s.phase === 'setup' || s.active !== AI || ui.busy) return;
   ui.busy = true; render();
@@ -432,11 +433,11 @@ function render() {
   if (ui.banner) app.append(h('div', { class: 'phase-banner' }, ui.banner));
   if (s.phase === 'over') app.append(h('div', { class: 'scrim' }, h('div', { class: 'modal' },
     h('h2', {}, s.winner === ME ? 'Victory' : s.winner === AI ? 'Defeat' : 'Draw'), h('p', {}, String(s.winReason ?? '')),
-    h('button', { class: 'primary', onclick: toMenu }, 'Back to menu'))));
+    h('p',{},ui.mode==='pvp'?ui.status:'Practice · no rewards'),h('button', { class: 'primary', onclick: toMenu }, 'Back to menu'))));
   if (ui.lesson >= 0) app.append(lessonBox());
   app.append(h('div', { class: 'rotate' }, h('div', {}, '\u21BB'), 'Turn your device sideways to play.'));
 }
-function toMenu() { ui.ws?.close(); ui.ws = null; ui.mode = 'pve'; ui.deadline = null; ui.status = ''; ME = 1; AI = 0; ui.screen = 'menu'; render(); }
+function toMenu() { if(ui.mode==='pvp')void account('me',render);ui.s=null; ui.anim=false;ui.busy=false;ui.confirmEnd=false;ui.ws?.close(); ui.ws = null; ui.mode = 'pve'; ui.deadline = null; ui.status = ''; ME = 1; AI = 0; ui.screen = 'menu'; render(); }
 /** The tutorial: one page at a time, a ring on the part of the screen it talks about, Skip at any point. */
 function lessonBox() {
   const l = LESSONS[ui.lesson], last = ui.lesson === LESSONS.length - 1;
@@ -487,6 +488,7 @@ function hint(s: GameState) {
 }
 function controls(s: GameState) {
   const row = h('div', { class: 'controls' });
+  if(ui.mode==='pvp'&&s.phase!=='over')row.append(h('button',{onclick:()=>{if(confirm('Leave without rewards?'))toMenu()}},'Leave'))
   if (s.phase === 'over' || s.phase === 'setup') return row;
   row.append(h('button', { class: 'ghost speed', title: 'Battle speed: how fast units walk and fight', onclick: () => { ui.speed = ui.speed >= 4 ? 1 : ui.speed * 2; localStorage.setItem('as-speed', String(ui.speed)); render(); } }, `Speed ${ui.speed}\u00d7`));
   row.append(h('button', { class: 'ghost', title: 'Show or hide the next-step hints', onclick: () => { ui.tips = !ui.tips; localStorage.setItem('as-tips', ui.tips ? 'on' : 'off'); render(); } }, `Tips ${ui.tips ? 'on' : 'off'}`));
@@ -586,16 +588,18 @@ function renderMenu() {
   app.append(h('div', { class: 'menu', style: bgImg('bg/menu') },
     h('div', { class: 'menu-in' },
       h('h1', {}, 'Ancient Siege'),
+      accountBox(render,deck=>online({t:'bot',deck,level:ui.level})),
+      h('b',{},'Practice · no rewards. Bot difficulty also applies to earned games.'),
       pick('Your deck', deckNames, ui.deck, (k) => (ui.deck = k)),
       pick('Enemy deck', deckNames, ui.aiDeck, (k) => (ui.aiDeck = k)),
       pick('Enemy bot', Object.fromEntries(Object.entries(BOT_CHOICES).map(([k, v]) => [k, v.label])), ui.level, (k) => (ui.level = k)),
       h('div', { class: 'botinfo' }, h('b', {}, BOT_INFO[ui.level].style + '. '), BOT_INFO[ui.level].text),
       h('div', { class: 'row' }, h('button', { class: 'primary big', onclick: startDuel }, 'Start duel vs bot'), h('button', { class: 'big', onclick: () => { ui.lesson = 0; render(); } }, 'How to play')),
-      h('div', { class: 'pick-t' }, 'Play online (uses Your deck)'),
+      h('div', { class: 'pick-t' }, 'PvP · saved deck only · sign in to earn packs'),
       h('div', { class: 'row' },
-        h('button', { onclick: () => online({ t: 'create', deck: DECKS[ui.deck]() }) }, 'Create room'),
+        h('button', { onclick: () => online({ t: 'create', deck: saved() }) }, 'Create room'),
         h('input', { placeholder: 'CODE', maxlength: '5', value: ui.joinCode, oninput: (e: Event) => (ui.joinCode = (e.target as HTMLInputElement).value) }),
-        h('button', { onclick: () => online({ t: 'join', code: ui.joinCode, deck: DECKS[ui.deck]() }) }, 'Join')),
+        h('button', { onclick: () => online({ t: 'join', code: ui.joinCode, deck: saved() }) }, 'Join')),
       ui.status ? h('div', {}, ui.status) : null,
       h('small', {}, `${CARDS.length} cards \u00b7 ${CARDS.filter((c) => asset('art/' + c.id)).length} illustrated so far`))),
     ui.lesson >= 0 ? lessonBox() : '',
@@ -603,24 +607,27 @@ function renderMenu() {
 }
 // ---------- online (PvP) ----------
 function serverUrl() {
-  const q = new URLSearchParams(location.search).get('server');
-  return q ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 }
 function online(first: object) {
+  if(!saved()){ui.status='Sign in first';return render()}
+  ui.ws?.close()
   ui.status = 'Connecting\u2026'; render();
   let ws: WebSocket;
   try { ws = new WebSocket(serverUrl()); } catch { ui.status = 'Could not reach the game server.'; return render(); }
   ui.ws = ws;
   ws.onopen = () => ws.send(JSON.stringify(first));
   ws.onerror = () => { ui.status = 'Could not reach the game server. Online play needs the hosted server (coming in step 5).'; render(); };
-  ws.onclose = () => { if (ui.mode === 'pvp' && ui.s?.phase !== 'over') { ui.log.unshift('Disconnected.'); render(); } };
+  ws.onclose = () => { if (ui.mode === 'pvp' && ui.s?.phase !== 'over') { if(ui.ws===ws){toMenu();ui.status='Disconnected. No packs awarded.';render()} } };
   ws.onmessage = (ev) => {
+    if(ui.ws!==ws)return
     const m = JSON.parse(String(ev.data));
     if (m.t === 'room') { ui.code = m.code; ME = m.seat; AI = (1 - m.seat) as PlayerId; ui.status = `Room ${m.code}: share this code. Waiting for opponent\u2026`; }
-    if (m.t === 'error') { ui.err = m.msg; if (ui.screen === 'menu') ui.status = m.msg; }
-    if (m.t === 'opponentLeft') ui.log.unshift('Opponent disconnected.');
+    if (m.t === 'error') { ui.err = m.msg; ui.status = m.msg; }
+    if(m.t==='reward')ui.status=m.msg
+    if (m.t === 'opponentLeft'){toMenu();ui.status='Opponent disconnected. No packs awarded.'}
     if (m.t === 'state') {
-      if (ui.screen !== 'duel') { ui.screen = 'duel'; ui.mode = 'pvp'; ui.setup = []; ui.sel = null; ui.picks = []; ui.log = [`Room ${ui.code}.`]; ui.lesson = localStorage.getItem('as-tutorial-seen') ? -1 : 0; }
+      if (ui.screen !== 'duel') { ui.screen = 'duel'; ui.mode = 'pvp'; ui.status='';ui.inspect=null;ui.setup = []; ui.sel = null; ui.picks = []; ui.log = [`Room ${ui.code}.`]; ui.lesson = localStorage.getItem('as-tutorial-seen') ? -1 : 0; }
       const prev = ui.s; const mine = ui.pendingAct; ui.pendingAct = null;
       ui.s = m.view; ui.deadline = m.deadline; ui.err = '';
       for (const e of m.events) { const d = describeEvent(prev ?? ui.s!, e, ui.s!); if (d) ui.log.unshift(d); }
@@ -634,6 +641,7 @@ function online(first: object) {
 }
 setInterval(() => { if (ui.mode === 'pvp' && ui.deadline && ui.screen === 'duel' && !ui.sel && !ui.flying && !ui.anim) render(); }, 1000);
 render();
+void account('me',()=>{if(ui.screen==='menu')render()});
 
 // The enemy card on the left never blocks the board: clicks pass through it, and it fades while the pointer is over it
 document.addEventListener('mousemove', (e) => {
